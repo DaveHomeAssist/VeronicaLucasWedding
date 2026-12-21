@@ -1762,7 +1762,7 @@
       <div class="detail-card detail-card--highlight">
         <p class="detail-meta">Ceremony</p>
         <h3>The Main Event</h3>
-        <p>Saturday, October 24, 2026<br><strong>Arrive by 4:00 PM</strong><br>Ceremony begins at 4:30 PM<br><em>The Duke Sculpture Garden<br>at Dixon Mansion</em><br><a href="https://maps.google.com/?q=414+Plush+Mill+Rd+Wallingford+PA+19086" target="_blank" rel="noopener" style="color: var(--gold); font-size: 0.95rem;">414 Plush Mill Rd, Wallingford, PA</a></p>
+        <p>Saturday, October 24, 2026<br><strong>Arrive by 4:45 PM</strong><br>Ceremony begins promptly at 5:15 PM<br><em>The Duke Sculpture Garden<br>at Dixon Mansion</em><br><a href="https://maps.google.com/?q=414+Plush+Mill+Rd+Wallingford+PA+19086" target="_blank" rel="noopener" style="color: var(--gold); font-size: 0.95rem;">414 Plush Mill Rd, Wallingford, PA</a></p>
         <button class="add-to-cal" id="addToCal" title="Add to your calendar">+ Add to Calendar</button>
       </div>
       <div class="detail-card">
@@ -1809,28 +1809,32 @@
     <p class="section-intro">How the day will unfold — from arrival through the last dance.</p>
     <div class="schedule-events">
       <div class="schedule-event">
-        <div class="schedule-time">4:00 PM</div>
+        <div class="schedule-time">4:45 PM</div>
         <div class="schedule-event-name">Guest Arrival</div>
       </div>
       <div class="schedule-event">
-        <div class="schedule-time">4:30 PM</div>
+        <div class="schedule-time">5:15 PM</div>
         <div class="schedule-event-name">Ceremony</div>
       </div>
       <div class="schedule-event">
-        <div class="schedule-time">5:15 PM</div>
+        <div class="schedule-time">6:00 PM</div>
         <div class="schedule-event-name">Cocktail Hour</div>
       </div>
       <div class="schedule-event">
-        <div class="schedule-time">6:30 PM</div>
+        <div class="schedule-time">7:00 PM</div>
         <div class="schedule-event-name">Dinner & Toasts</div>
       </div>
       <div class="schedule-event">
-        <div class="schedule-time">8:00 PM</div>
+        <div class="schedule-time">8:30 PM</div>
         <div class="schedule-event-name">Dancing</div>
       </div>
       <div class="schedule-event">
-        <div class="schedule-time">11:00 PM</div>
+        <div class="schedule-time">10:15 PM</div>
         <div class="schedule-event-name">Last Dance & Send-Off</div>
+      </div>
+      <div class="schedule-event">
+        <div class="schedule-time">10:30 PM</div>
+        <div class="schedule-event-name">Afterparty · The Towne House</div>
       </div>
     </div>
   </div>
@@ -2214,7 +2218,7 @@ async function apiPost(path, data) {
 
 /* ─── COUNTDOWN (timezone-aware) ─── */
 // Oct 24 2026 is still in EDT (DST ends Nov 1 2026). UTC-4 is correct.
-const WEDDING_DATE = new Date('2026-10-24T16:00:00-04:00'); // Eastern Daylight Time (Wallingford, PA)
+const WEDDING_DATE = new Date('2026-10-24T17:15:00-04:00'); // Eastern Daylight Time (Wallingford, PA)
 
 function updateCountdown() {
   const now = new Date();
@@ -2252,7 +2256,7 @@ const localTimeEl = document.getElementById('localTimeHint');
 const guestTZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const localTime = WEDDING_DATE.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
 const venueTZ = 'Eastern Time';
-const venueTime = '4:00 PM ET';
+const venueTime = '5:15 PM ET';
 if (!guestTZ.includes('America/New_York')) {
   localTimeEl.textContent = `${venueTime} · ${localTime} your time`;
 }
@@ -2349,11 +2353,11 @@ if (daysUntilDeadline <= 14 && daysUntilDeadline > 0 && !store.rsvp.submittedAt)
 
 /* ─── ADD TO CALENDAR ─── */
 document.getElementById('addToCal').addEventListener('click', () => {
-  const start = '20261024T200000Z'; // 4:00 PM EDT = 8:00 PM UTC
-  const end = '20261025T030000Z';   // 11:00 PM EDT = 3:00 AM UTC (7h event)
+  const start = '20261024T211500Z'; // 5:15 PM EDT = 9:15 PM UTC
+  const end = '20261025T021500Z';   // 10:15 PM EDT = 2:15 AM UTC (5h event)
   const title = encodeURIComponent('Veronica & Lucas Wedding');
   const loc = encodeURIComponent('The Duke Sculpture Garden at Dixon Mansion, 414 Plush Mill Rd, Wallingford, PA 19086');
-  const details = encodeURIComponent('Ceremony at 4 PM, reception to follow. Details at veronicaandlucas.com');
+  const details = encodeURIComponent('Ceremony begins promptly at 5:15 PM, reception to follow. Details at veronicaandlucas.com');
   const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${start}/${end}&location=${loc}&details=${details}`;
   window.open(url, '_blank', 'noopener');
 });
