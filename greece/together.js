@@ -53,7 +53,7 @@ export function makeTogether({ h, box, word, voice, open, get, save, km, people 
     return [h('h2', { class: 'tight' }, `${a.name} or ${b.name}?`),
       h('div', { class: 'scroll sheet', tabindex: '0', 'aria-label': 'Comparison' }, h('table', { class: 'cmp' },
         h('thead', {}, h('tr', {}, h('td', {}), h('th', { scope: 'col' }, pick(0)), h('th', { scope: 'col' }, pick(1)))),
-        h('tbody', {}, row('In short', (i) => i.tag), row('Hearts', hearts), Object.keys(THEMES).filter((k) => a.moments[k] || b.moments[k]).map((k) => row(THEMES[k].label, (i) => (i.moments[k] ? [h('button', { type: 'button', class: 'lk', onclick: () => open(i.id, k) }, i.moments[k].title), k === 'go' && h('p', {}, plain(i.moments.go.text))] : 'Nothing in this guide'))),
+        h('tbody', {}, row('In short', (i) => i.tag), row('Hearts', hearts), Object.keys(THEMES).filter((k) => a.moments[k] || b.moments[k]).map((k) => row(THEMES[k].label, (i) => (i.moments[k] ? [h('button', { type: 'button', class: `lk c-${k}`, onclick: () => open(i.id, k) }, i.moments[k].title), k === 'go' && h('p', {}, plain(i.moments.go.text))] : 'Nothing in this guide'))),
           h('tr', {}, h('th', { scope: 'row' }, 'Apart'), h('td', { colspan: '2' }, `${km(a, b)} km in a straight line`)))))];
   }
 
@@ -61,7 +61,7 @@ export function makeTogether({ h, box, word, voice, open, get, save, km, people 
     const rows = SEASONS.filter((x) => !month || x.months.includes(month));
     return [h('h2', { class: 'tight', 'aria-live': 'polite' }, month ? `${rows.length || 'Nothing'} in ${MONTHS[month - 1]}` : 'When to go'),
       h('div', { class: 'months', role: 'group', 'aria-label': 'Month' }, MONTHS.map((m, n) => h('button', { type: 'button', 'aria-pressed': month === n + 1, 'aria-label': m, 'data-k': `m${n}`, onclick: () => { month = month === n + 1 ? 0 : n + 1; render(`[data-k="m${n}"]`); } }, h('span', {}, m[0]), h('span', { class: 'rest' }, m.slice(1, 3))))),
-      rows.length ? h('ul', { class: 'scroll sheet', tabindex: '0', 'aria-label': 'What happens when' }, rows.map((x) => h('li', {}, h('button', { type: 'button', class: 'season', onclick: () => open(x.id, x.theme) },
+      rows.length ? h('ul', { class: 'scroll sheet', tabindex: '0', 'aria-label': 'What happens when' }, rows.map((x) => h('li', {}, h('button', { type: 'button', class: `season c-${x.theme}`, onclick: () => open(x.id, x.theme) },
         h('b', {}, byId.get(x.id).name), h('span', {}, x.what), h('small', {}, x.when), h('span', { class: 'yr', 'aria-hidden': 'true' }, MONTHS.map((_, n) => h('i', { class: x.months.includes(n + 1) ? 'on' : null })))))))
         : h('p', { class: 'lede' }, 'This guide only lists dates it has a source for, and none fall in this month. The islands are still there.')];
   }

@@ -201,7 +201,7 @@ new ResizeObserver(draw).observe($('chart'));
 
 // ── Filters ──────────────────────────────────────────────────────────
 for (const f of ['food', 'wild', 'film', 'slow']) {
-  $('filters').append(h('button', { type: 'button', 'aria-pressed': 'false', onclick: (e) => {
+  $('filters').append(h('button', { type: 'button', class: `c-${f}`, 'aria-pressed': 'false', onclick: (e) => {
     filters.has(f) ? filters.delete(f) : filters.add(f);
     e.currentTarget.setAttribute('aria-pressed', filters.has(f));
     if (!selected) renderSide();
@@ -233,7 +233,7 @@ function index() {
     const what = [query.trim() && `“${query.trim()}”`, names.join(' + ')].filter(Boolean).join(' and ');
     title.textContent = what ? `${found.length} ${found.length === 1 ? 'island' : 'islands'} for ${what}` : 'Where would you go first?';
     rows.replaceChildren(...found.map(([i, k]) => { const by = pickedBy(i.id); return h('li', {},
-      h('button', { type: 'button', class: 'isle', 'data-isle': i.id, onclick: () => open(i.id, undefined, k) }, h('b', {}, i.name, by.length > 0 && h('span', { class: 'by' }, `\u2665\uFE0E ${by.length > 1 ? 'both' : by[0]}`)), h('span', { class: 'gr', lang: 'el' }, i.gr), h('small', {}, k ? `${THEMES[k].label}: ${i.moments[k].title}` : i.tag))); }));
+      h('button', { type: 'button', class: 'isle', 'data-isle': i.id, onclick: () => open(i.id, undefined, k) }, h('b', {}, i.name, by.length > 0 && h('span', { class: 'by' }, `\u2665\uFE0E ${by.length > 1 ? 'both' : by[0]}`)), h('span', { class: 'gr', lang: 'el' }, i.gr), h('small', {}, k ? `${THEMES[k].label}: ${i.moments[k].title}` : i.tag), h('span', { class: 'dots', 'aria-hidden': 'true' }, Object.keys(THEMES).filter((t) => t !== 'go' && i.moments[t]).map((t) => h('i', { class: `c-${t}` }))))); }));
     if (!found.length) rows.append(h('li', { class: 'empty' }, 'Nothing matches. Try a food, a bird or a Greek word.'));
   };
   fill();
@@ -281,13 +281,13 @@ function islandPage(i) {
     h('div', { class: 'name' }, h('h2', {}, i.name), word(i.gr, i.say, i.name)),
     h('div', { class: 'hearts' }, heart(i, 'v'), heart(i, 'l'),
       h('button', { type: 'button', class: 'quiet note-btn', 'aria-pressed': !!state.notes[i.id], onclick: () => editNote(i) }, 'Note')),
-    h('div', { class: 'moments', role: 'tablist', 'aria-label': `${i.name} by theme` }, keys.map((k, n) => h('button', { type: 'button', role: 'tab', id: `m-${k}`, 'aria-controls': `p-${k}`, 'aria-selected': k === moment, tabindex: k === moment ? 0 : -1, onclick: () => pick(k), onkeydown: (e) => {
+    h('div', { class: 'moments', role: 'tablist', 'aria-label': `${i.name} by theme` }, keys.map((k, n) => h('button', { type: 'button', role: 'tab', class: `c-${k}`, id: `m-${k}`, 'aria-controls': `p-${k}`, 'aria-selected': k === moment, tabindex: k === moment ? 0 : -1, onclick: () => pick(k), onkeydown: (e) => {
       const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (d) { e.preventDefault(); pick(keys[(n + d + keys.length) % keys.length], true); }
     } }, THEMES[k].label))),
     h('div', { class: 'mwrap' }, keys.map((k) => {
       const m = i.moments[k], L = m.line;
-      return h('section', { class: 'moment', role: 'tabpanel', id: `p-${k}`, 'aria-labelledby': `m-${k}`, hidden: k !== moment },
+      return h('section', { class: `moment c-${k}`, role: 'tabpanel', id: `p-${k}`, 'aria-labelledby': `m-${k}`, hidden: k !== moment },
         h('h3', {}, m.title), h('p', {}, rich(m.text)),
         h('button', { type: 'button', class: 'scene', onclick: (e) => speak(L.gr, L.say, L.en, e.currentTarget) },
           h('small', {}, h('span', {}, L.who), h('span', {}, 'Hear it')), h('b', { lang: 'el' }, L.gr), h('i', {}, L.say), h('em', {}, L.en)),
@@ -454,10 +454,10 @@ async function framed(p) {
   await Promise.all(['italic 500 64px Cormorant', '400 40px "Didot GFS"'].map((f) => document.fonts.load(f, 'aΑ')));
   const img = await createImageBitmap(await store('readonly', (o) => o.get(p.id)));
   const c = h('canvas', { width: 1080, height: 1300 }), g = c.getContext('2d'), side = Math.min(img.width, img.height);
-  g.fillStyle = '#fdfbf5'; g.fillRect(0, 0, 1080, 1300);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 1080, 1300);
   g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 60, 60, 960, 960);
-  g.textAlign = 'center'; g.fillStyle = '#2c2825'; g.font = 'italic 500 64px Cormorant, serif'; g.fillText(state.caps[p.id] || p.name, 540, 1135, 960);
-  g.fillStyle = '#7a3328'; g.font = '400 40px "Didot GFS", serif'; g.fillText(p.gr, 540, 1210, 960);
+  g.textAlign = 'center'; g.fillStyle = '#0b2545'; g.font = 'italic 500 64px Cormorant, serif'; g.fillText(state.caps[p.id] || p.name, 540, 1135, 960);
+  g.fillStyle = '#0d5eaf'; g.font = '400 40px "Didot GFS", serif'; g.fillText(p.gr, 540, 1210, 960);
   const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92));
   if (!blob) throw new Error('no image');
   return blob;
@@ -595,7 +595,7 @@ function route() {
 addEventListener('popstate', route);
 addEventListener('hashchange', () => { if (location.hash.includes('from=')) route(); });
 const root = document.documentElement;
-function paintTheme() { const dark = root.dataset.theme === 'dark'; $('theme').setAttribute('aria-pressed', dark); document.querySelector('meta[name=theme-color]').content = dark ? '#1b1d18' : '#f3ecdd'; }
+function paintTheme() { const dark = root.dataset.theme === 'dark'; $('theme').setAttribute('aria-pressed', dark); document.querySelector('meta[name=theme-color]').content = dark ? '#0b4a8f' : '#0d5eaf'; }
 $('theme').addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('greece-theme', root.dataset.theme); } catch {} paintTheme(); });
 addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); save(); show(current, false); } });
 paintTheme(); save(); route();
