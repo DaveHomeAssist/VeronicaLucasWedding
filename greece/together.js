@@ -1,14 +1,14 @@
 // The Together section: a match quiz, comparing two islands, months, Greek practice and packing.
-import { ISLANDS, THEMES } from './islands.js';
+import { ISLANDS, PLACES, THEMES } from './islands.js';
 import { SEASONS, TRAITS, FIT, QUESTIONS, PACK } from './play.js';
 
-const byId = new Map(ISLANDS.map((i) => [i.id, i]));
+const byId = new Map(PLACES.map((i) => [i.id, i]));
 const plain = (t) => t.replace(/\[\[(.*?)\|.*?\|(.*?)\]\]/g, '$1 ($2)');
 const list = (a) => new Intl.ListFormat('en').format(a);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** Every line you would say, once. Buying a ferry ticket is the same line on each island. */
-export const LINES = ISLANDS.flatMap((i) => Object.entries(i.moments).filter(([k]) => k !== 'go' || i.id === 'naxos').map(([k, m]) => ({ key: `${i.id}/${k}`, isle: i, ...m.line })));
+export const LINES = PLACES.flatMap((i) => Object.entries(i.moments).filter(([k]) => k !== 'go' || i.id === 'naxos').map(([k, m]) => ({ key: `${i.id}/${k}`, isle: i, ...m.line })));
 /** The packing list for a set of island ids. */
 export const packFor = (ids) => PACK.map((p) => ({ ...p, hits: (p.on || []).filter((x) => ids.includes(x)) })).filter((p) => !p.on || p.hits.length);
 /** Island scores for a list of picked traits, best first, with the traits that earned it. */
@@ -86,11 +86,11 @@ export function makeTogether({ h, box, word, voice, open, get, save, km, people 
   }
 
   function pack() {
-    const st = get(), ids = st.route.map((r) => r.id);
+    const st = get(), ids = [...st.route.map((r) => r.id), 'athens'];
     const items = [...packFor(ids).map((p) => ({ id: p.id, name: p.name, why: p.why && `${list(p.hits.map((x) => byId.get(x).name))}, ${p.why}` })), ...st.mine.map((m) => ({ id: m.id, name: m.name, own: true }))];
     const add = (e) => { e.preventDefault(); const name = q('#additem').value.trim().slice(0, 60); if (!name) return; st.mine.push({ id: `my${Date.now().toString(36)}`, name }); save(); render('#additem'); const s = q('.scroll'); s.scrollTop = s.scrollHeight; };
     return [h('h2', { class: 'tight' }, `${items.filter((x) => st.packed.includes(x.id)).length} of ${items.length} packed`),
-      h('p', { class: 'lede' }, ids.length ? 'This list follows the islands on your list.' : 'Heart some islands and this list will grow to match.'),
+      h('p', { class: 'lede' }, st.route.length ? 'This list follows Athens and the islands on your list.' : 'Ready for Athens. Heart some islands and it will grow to match.'),
       h('ul', { class: 'scroll sheet', tabindex: '0', 'aria-label': 'Packing list' }, items.map((x) => h('li', { class: 'item' },
         h('label', {}, h('input', { type: 'checkbox', checked: st.packed.includes(x.id), 'data-k': `p-${x.id}`, onchange: (e) => { const top = q('.scroll').scrollTop; st.packed = e.target.checked ? [...st.packed, x.id] : st.packed.filter((y) => y !== x.id); save(); render(`[data-k="p-${x.id}"]`); q('.scroll').scrollTop = top; } }), h('span', {}, x.name, x.why && h('small', {}, x.why))),
         x.own && h('button', { type: 'button', class: 'sq', 'aria-label': `Remove ${x.name}`, onclick: () => { st.mine = st.mine.filter((y) => y.id !== x.id); st.packed = st.packed.filter((y) => y !== x.id); save(); render('#additem'); } }, '×')))),

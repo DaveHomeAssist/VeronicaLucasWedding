@@ -10,6 +10,9 @@ export const THEMES = {
   wild: { label: 'Wild & stars', gr: 'φύση' },
   film: { label: 'Film nights', gr: 'σινεμά' },
   slow: { label: 'Slow days', gr: 'σιγά σιγά' },
+  acro: { label: 'Acropolis', gr: 'Ακρόπολη' },
+  museum: { label: 'Museum', gr: 'μουσείο' },
+  agora: { label: 'Agora', gr: 'αγορά' },
   go: { label: 'Getting there', gr: 'πάμε' },
 };
 const ferry = (acc, say, name) => ({
@@ -148,7 +151,7 @@ export const ISLANDS = [
     },
   },
   {
-    id: 'kefalonia', name: 'Kefalonia', gr: 'Κεφαλονιά', say: 'keh-fa-lo-NYA', lon: 20.57, lat: 38.23, side: 'r',
+    id: 'kefalonia', name: 'Kefalonia', gr: 'Κεφαλονιά', say: 'keh-fa-lo-NYA', lon: 20.57, lat: 38.23, side: 'b',
     tag: 'The first Dark Sky Park in Greece, with its own wine.',
     moments: {
       food: { title: 'Meat pie and Robola', text: 'Order [[κρεατόπιτα|kreh-a-TO-pee-ta|meat pie]] with [[Ρομπόλα|ro-BO-la|Robola, a local wine]], grown on the slopes of Mount Ainos where wineries offer tastings. [[Μάντολες|MAN-do-les|caramelised almonds]] are the sweet to pocket.',
@@ -164,6 +167,24 @@ export const ISLANDS = [
     },
   },
 ];
+/** The one stop that is not an island. It is always on the list, first or last. */
+export const ATHENS = {
+  id: 'athens', name: 'Athens', gr: 'Αθήνα', say: 'a-THEE-na', lon: 23.73, lat: 37.98, side: 'r',
+  tag: 'The Acropolis, its museum and the streets Socrates walked.',
+  moments: {
+    acro: { title: 'The Acropolis, by time slot', text: 'Entry is by [[ώρα|O-ra|hour]], and busy dates can sell out weeks ahead. Book each [[εισιτήριο|ee-see-TEE-ree-o|ticket]] as soon as you know the day. Adult tickets were listed at €30. It opens at 8:00, a good hour to meet the [[Παρθενώνας|par-theh-NO-nas|Parthenon]].',
+      line: { who: 'At the gate', gr: 'Έχουμε εισιτήρια για τις εννέα.', say: 'EH-khoo-meh ee-see-TEE-ree-a ya tees eh-NEH-a', en: "We have tickets for nine o'clock." }, src: ['Better Vacation', 'https://thebettervacation.com/athens/acropolis-official-website/'], src2: ['Official site and tickets', 'https://www.hh.gr/en/destinations/acropolis-of-athens/'] },
+    museum: { title: 'The Acropolis Museum', text: 'Give it two or three hours. A [[γυαλί|ya-LEE|glass]] floor shows ancient streets below, and you can go down to visit them. Upstairs, meet the [[Καρυάτιδες|ka-ree-A-tee-dhes|Caryatids]] and walk around the Parthenon frieze. It has its own ticket, and stays open until 10pm on Fridays.',
+      line: { who: 'To a guard', gr: 'Πού είναι οι Καρυάτιδες;', say: 'poo EE-neh ee ka-ree-A-tee-dhes', en: 'Where are the Caryatids?' }, src: ['Discover Greece', G.dg('experiences/acropolis-museum-athens')], src2: ['Museum hours and tickets', 'https://www.theacropolismuseum.gr/en/plan-your-visit'] },
+    agora: { title: 'Where Socrates walked', text: 'He strolled this [[αγορά|a-gho-RA|marketplace]] with Plato and his other [[μαθητές|ma-thee-TES|students]], in the shade of the Stoa of Zeus. See the well kept [[ναός|na-OS|temple]] of Hephaestus and the museum in the rebuilt Stoa of Attalos. One ruin is often called his prison, but nobody has proved it.',
+      line: { who: 'To each other', gr: 'Εδώ περπατούσε ο Σωκράτης!', say: 'eh-DHO per-pa-TOO-seh o so-KRA-tees', en: 'Socrates used to walk here!' }, src: ["Frommer's", 'https://www.frommers.com/destinations/athens/attractions/ancient-agora'], src2: ['On the prison', 'https://ancient-greece.org/?p=36'] },
+    film: { title: 'Cine Thisio, under the Acropolis', text: 'An outdoor [[σινεμά|see-neh-MA|cinema]] open since 1935, with the Parthenon in view under the [[φεγγάρι|fen-GA-ree|moon]]. The outdoor season usually runs from May through September.',
+      line: { who: 'At the box office', gr: 'Φαίνεται η Ακρόπολη από εδώ;', say: 'FEH-neh-teh ee a-KRO-po-lee a-PO eh-DHO', en: 'Can you see the Acropolis from here?' }, src: ['This is Athens', 'https://accessibleroutes.thisisathens.org/en/visual-ancient-athens-uncovered/cine-thisio'], src2: ['Season', 'https://www.visitgreece.gr/inspirations/star-studded-summer-nights/'] },
+    go: { title: 'First or last, it is one metro line', text: '[[Μετρό|meh-TRO|metro]] Line 3 runs from the [[αεροδρόμιο|a-eh-ro-DHRO-mee-o|airport]] to Syntagma in about 40 minutes, and between Syntagma and the port of Piraeus in about 20. So Athens works at either end of the trip.',
+      line: { who: 'At the metro ticket office', gr: 'Δύο εισιτήρια για το αεροδρόμιο, παρακαλώ.', say: 'DHEE-o ee-see-TEE-ree-a ya to a-eh-ro-DHRO-mee-o, pa-ra-ka-LO', en: 'Two tickets to the airport, please.' }, src: ['Airport metro', 'https://www.thisisathens.org/acvb/getting-around/airport-transportation-metro-bus-taxi'], src2: ['Port metro', 'https://www.thisisathens.org/getting-around/transportation-piraeus-port'] },
+  },
+};
+export const PLACES = [...ISLANDS, ATHENS];
 export const SHOTS = [
   ['coffee', 'First coffee', 'πρωινός καφές', 'pro-ee-NOS ka-FES'],
   ['pastry', 'A pastry, mid bite', 'γλυκό', 'ghlee-KO'],

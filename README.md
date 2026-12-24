@@ -9,7 +9,7 @@ Pages builds this repository with Jekyll. `_config.yml` lists what stays out of 
 - `index.html` — the site. Structure, copy, CSS, and JS are inline.
 - `rsvp.html`, `registry.html`, `travel.html`, `404.html` — redirects into the page.
 - `CNAME`, `images/`, and `fonts/` — domain, photos, and the self-hosted typefaces.
-- `greece/` — a guide for choosing Greek islands, at `/greece/`. It is not linked from the wedding page and asks search engines to skip it. Island facts and their sources are in `greece/islands.js`. The quiz, months and packing data are in `greece/play.js`; a month entry repeats a date from the island moment it names, so the source there covers it. Hearts, trip order, notes and photos stay in the visitor's browser; a share link carries one person's picks. Raise `CACHE` in `greece/sw.js` when a file is added or removed. The page is public, so keep travel dates, hotels and bookings out of it.
+- `greece/` — a guide for choosing Greek islands, at `/greece/`. It is not linked from the wedding page and asks search engines to skip it. Island facts and their sources are in `greece/islands.js`. Athens is in the same file as the one stop that is not an island: it is always on the list, first or last. The quiz, months and packing data are in `greece/play.js`; a month entry repeats a date from the island moment it names, so the source there covers it. Hearts, trip order, notes and photos stay in the visitor's browser; a share link carries one person's picks. Raise `CACHE` in `greece/sw.js` when a file is added or removed. The page is public, so keep travel dates, hotels and bookings out of it.
 - `styles.css` — an earlier split stylesheet. `index.html` does not use it.
 
 These stay in the repository and are not part of the Pages build:

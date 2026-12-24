@@ -4,7 +4,7 @@
  * and every file the guide loads is there and saved for offline use.
  */
 import { readFileSync, existsSync } from 'node:fs';
-import { ISLANDS, SHOTS, THEMES } from '../greece/islands.js';
+import { ISLANDS, PLACES, SHOTS, THEMES } from '../greece/islands.js';
 import { SEASONS, TRAITS, FIT, QUESTIONS, PACK } from '../greece/play.js';
 import { LINES, packFor, rank } from '../greece/together.js';
 
@@ -14,11 +14,11 @@ const fails = [];
 const need = (ok, msg) => { if (!ok) fails.push(msg); };
 const greek = (t) => /^[\u0370-\u03ff\s.,;!]+$/.test(t);
 
-need(new Set(ISLANDS.map((i) => i.id)).size === ISLANDS.length, 'Island ids repeat.');
-for (const i of ISLANDS) {
+need(new Set(PLACES.map((i) => i.id)).size === PLACES.length, 'Place ids repeat.');
+for (const i of PLACES) {
   need(greek(i.gr) && i.say && i.tag, `${i.id}: name, pronunciation or tagline missing.`);
   need(i.lon > 19 && i.lon < 29.2 && i.lat > 34.3 && i.lat < 41, `${i.id}: outside the map.`);
-  need(i.moments.go && i.moments.food, `${i.id}: needs food and getting there.`);
+  need(i.moments.go && (i.moments.food || i.id === 'athens'), `${i.id}: needs food and getting there.`);
   for (const [k, m] of Object.entries(i.moments)) {
     const at = `${i.id}/${k}`;
     need(THEMES[k], `${at}: unknown theme.`);
@@ -32,7 +32,7 @@ for (const i of ISLANDS) {
 }
 for (const s of SHOTS) need(greek(s.gr) && s.say, `Shot ${s.id}: Greek or pronunciation missing.`);
 
-const island = new Map(ISLANDS.map((i) => [i.id, i]));
+const island = new Map(PLACES.map((i) => [i.id, i]));
 for (const x of SEASONS) {
   need(island.get(x.id)?.moments[x.theme], `Season ${x.id}/${x.theme}: no moment, so no source.`);
   need(x.when && x.months.length && x.months.every((m) => m >= 1 && m <= 12), `Season ${x.what}: months missing.`);
