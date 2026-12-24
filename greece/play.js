@@ -14,6 +14,7 @@ export const SEASONS = [
   { id: 'folegandros', theme: 'food', what: 'Watermelon pie', when: 'Summer', months: summer },
   { id: 'tilos', theme: 'slow', what: 'The bar in the empty village', when: 'Summer', months: summer },
 ];
+SEASONS.push({ id: 'athens', theme: 'film', what: 'Outdoor cinema under the Acropolis', when: 'Usually May through September', months: [5, 6, 7, 8, 9] });
 export const TRAITS = {
   eat: 'good food', wild: 'birds and wild places', stars: 'dark skies', film: 'film nights', craft: 'handmade things',
   quiet: 'peace and quiet', town: 'a lively town', easy: 'an easy trip', swim: 'great swimming',
@@ -44,9 +45,10 @@ export const PACK = [
   { id: 'sun', name: 'Sunscreen and hats' },
   { id: 'swim', name: 'Swimsuits and a quick drying towel' },
   { id: 'film', name: 'The Polaroid camera and film' },
+  { id: 'plato', name: "Plato's Apology, the short one", why: 'to read before the Agora. The Republic can wait', on: ['athens'] },
   { id: 'scope', name: 'Binoculars, or the scope and tripod', why: 'for the birds', on: ['naxos', 'folegandros', 'tilos', 'lesvos', 'crete'] },
   { id: 'red', name: 'A small red flashlight', why: 'for star nights', on: ['crete', 'kefalonia'] },
-  { id: 'layer', name: 'A warm layer', why: 'for the late film', on: ['naxos', 'santorini', 'milos', 'syros', 'crete'] },
+  { id: 'layer', name: 'A warm layer', why: 'for the late film', on: ['athens', 'naxos', 'santorini', 'milos', 'syros', 'crete'] },
   { id: 'cash', name: 'Cash for tickets', why: 'for the cinema door', on: ['santorini'] },
   { id: 'picnic', name: 'Picnic blanket and cooler bag', why: 'for beach lunches', on: ['milos', 'tilos'] },
   { id: 'shade', name: 'Beach shade and water bottles', why: 'most beaches have no facilities', on: ['tilos'] },

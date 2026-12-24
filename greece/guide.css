@@ -148,7 +148,9 @@ textarea{width:100%;padding:10px 12px;resize:none}::placeholder{color:var(--soft
 .yr{grid-column:1/-1;display:grid;grid-template-columns:repeat(12,1fr);gap:4px}.yr i{height:6px;border-radius:3px;background:var(--line)}
 .item{display:flex;align-items:center;padding:0 12px 0 0;border-bottom:1px solid var(--line)}.item label{flex:1;display:flex;gap:14px;align-items:center;min-height:52px;padding:6px 16px;cursor:pointer}.item input{flex:none;width:22px;height:22px;accent-color:var(--moss)}.item small{display:block;color:var(--soft);font-size:.875rem}
 .add{flex-wrap:nowrap}.add input{flex:1}
-.c-food{--c:var(--food)}.c-wild{--c:var(--wild)}.c-film{--c:var(--film)}.c-slow{--c:var(--slow)}.c-go{--c:var(--go)}
+.c-food{--c:var(--food)}.c-wild{--c:var(--wild)}.c-film{--c:var(--film)}.c-slow{--c:var(--slow)}.c-go{--c:var(--go)}.c-acro{--c:var(--food)}.c-museum{--c:var(--wild)}.c-agora{--c:var(--slow)}
+.pin.b span{position:absolute;left:0;top:33px}
+.pin.city::before{border-radius:2px;background:var(--moss);box-shadow:0 0 0 1px var(--moss)}
 /* flag blue header, with a Greek key running under it */
 .top,.tabs{background:var(--flag)}.top{color:#fff}.top .sub{color:#e3f1ff}
 .top .quiet{border-color:#ffffff80}.top .quiet:hover,.top .quiet[aria-pressed=true]{background:#fff;color:#0b2545}.top :focus-visible{outline-color:#ffe48f}
