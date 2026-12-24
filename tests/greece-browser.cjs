@@ -1,11 +1,12 @@
 /**
  * Real browser check of the Greece guide. Needs Playwright and axe-core:
  *   python3 -m http.server 4173 &  node tests/greece-browser.cjs http://127.0.0.1:4173/greece/
+ * Add `sizes` or `journeys` after the address to run one half; the halves can run side by side.
  * Not part of CI, which runs without dependencies.
  */
 const { chromium } = require('playwright');
 const axe = require('fs').readFileSync(require.resolve('axe-core/axe.min.js', { paths: [process.cwd(), __dirname] }), 'utf8');
-const url = process.argv[2] || 'http://127.0.0.1:4173/greece/';
+const url = process.argv[2] || 'http://127.0.0.1:4173/greece/', part = process.argv[3];
 let bad = 0, n = 0;
 const ok = (c, m) => { n++; if (!c) { bad++; console.log('FAIL', m); } };
 const audit = () => {
@@ -22,25 +23,28 @@ const audit = () => {
   const b = await chromium.launch();
   const fresh = async (w, h) => { const c = await b.newContext({ viewport: { width: w, height: h }, permissions: ['clipboard-read', 'clipboard-write'] }); const p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => ok(false, e.message)); p.on('console', (m) => m.type() === 'error' && !/ERR_INTERNET|Failed to load/.test(m.text()) && ok(false, m.text())); await p.goto(url); return [p, c]; };
   const ids = await (async () => { const [p, c] = await fresh(800, 600); const x = await p.evaluate(async () => (await import('./islands.js')).PLACES.map((i) => [i.id, Object.keys(i.moments)])); await c.close(); return x; })();
+  if (part !== 'journeys') {
   // Every island and moment, at every size: nothing cut off, nothing scrolls the page.
   await Promise.all([[1440, 900], [375, 812], [375, 667], [360, 640], [844, 390], [320, 256], [768, 1024], [3440, 1440]].map(async ([w, h]) => {
     const [p, c] = await fresh(w, h);
     const look = async (l) => { const r = await p.evaluate(audit); ok(!r.page && !r.out.length, `${w}x${h} ${l} page=${r.page} ${r.out.slice(0, 3)}`); };
     await look('index');
     for (const [id, ms] of ids) { await p.evaluate((x) => { location.hash = x; }, id); await p.waitForSelector(`article[aria-label]`); for (const m of ms) { if (w < 2200) await p.evaluate((x) => document.getElementById(`m-${x}`).click(), m); await look(`${id}/${m}`); } }
-    await p.evaluate(() => { localStorage.setItem('greece-guide', JSON.stringify({ v: ['naxos', 'tilos', 'crete'], l: ['naxos'], notes: { naxos: 'Ask about the bakery' } })); location.hash = 'map'; location.reload(); }); await p.waitForSelector('.isle'); await look('index with hearts');
-    await p.click('#t-together'); await look('match'); await p.click('text=Veronica starts');
-    for (let i = 0; i < 5; i++) { await look(`quiz ${i}`); await p.click('.opt >> nth=0'); } await look('handover'); await p.click('text=Skip to the answer'); await look('result');
-    for (const g of ['compare', 'when', 'greek', 'pack']) { await p.click(`#g-${g}`); await look(g); if (g === 'greek') { await p.click('.opt >> nth=1'); await look('greek answered'); } }
-    for (const t of ['list', 'shots']) { await p.evaluate((x) => document.getElementById(`t-${x}`).click(), t); await look(t); }
+    await p.evaluate(() => { localStorage.setItem('greece-guide', JSON.stringify({ v: ['naxos', 'tilos', 'crete'], l: ['naxos'], start: '2027-05-04', notes: { naxos: 'Ask about the bakery' } })); location.hash = 'map'; location.reload(); }); await p.waitForSelector('.isle'); await look('index with hearts');
+    await p.click('#t-plan'); await look('route'); await p.click('#g-compare'); await p.click('[data-k=quiz]'); await look('match'); await p.click('text=Veronica starts');
+    for (let i = 0; i < 5; i++) { await look(`quiz ${i}`); await p.click('.opt >> nth=0'); } await look('handover'); await p.click('text=Skip to the answer'); await look('result'); await p.click('text=Back to compare');
+    for (const g of ['sort', 'compare', 'when', 'pack', 'today', 'say', 'know', 'greek']) { if (g === 'today') await p.click('#t-there'); await p.click(`#g-${g}`); await look(g); if (g === 'greek') { await p.click('.opt >> nth=1'); await look('greek answered'); } }
+    for (const t of ['shots']) { await p.evaluate((x) => document.getElementById(`t-${x}`).click(), t); await look(t); }
     await c.close();
   }));
   await Promise.all(['light', 'dark'].flatMap((th) => [[1440, 900], [375, 812]].map(async ([w, h]) => {
     const [p, c] = await fresh(w, h); await p.evaluate((t) => { document.documentElement.dataset.theme = t; }, th); await p.evaluate(axe);
-    for (const x of ['map', 'crete', 'list?', 'list', 'shots', 'together', 'g-compare', 'g-when', 'g-greek', 'g-pack', 'more']) { if (x === 'more' || x.startsWith('g-')) await p.click(`#${x}`); else if (x === 'list?') { await p.click('.heart'); continue; } else await p.evaluate((v) => { location.hash = v; }, x); await p.waitForTimeout(700);
+    for (const x of ['map', 'crete', 'list?', 'plan', 'g-sort', 'g-compare', 'g-when', 'g-pack', 'shots', 'there', 'g-say', 'g-know', 'g-greek', 'more']) { if (x === 'more' || x.startsWith('g-')) await p.click(`#${x}`); else if (x === 'list?') { await p.click('.heart'); continue; } else await p.evaluate((v) => { location.hash = v; }, x); await p.waitForTimeout(700);
       const v = await p.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'best-practice'] })).violations.map((q) => `${q.id}: ${q.nodes[0].target} ${q.nodes[0].failureSummary.slice(0, 160)}`)); ok(!v.length, `axe ${th} ${w} ${x} ${v.join(' | ')}`); }
     await c.close();
   })));
+  }
+  if (part !== 'sizes') {
   { // The main journey: filter, zoom, pick, order, share, reopen elsewhere, reload.
     const [p, c] = await fresh(1440, 900);
     await p.click('#filters button:has-text("Film")'); await p.click('#filters button:has-text("Wild")');
@@ -51,10 +55,10 @@ const audit = () => {
     ok(/both picked Naxos/.test(await p.textContent('#say')), 'match message');
     await p.click('.w >> nth=1'); ok(/γραβιέρα/.test(await p.textContent('#say')), 'word shows how to say it');
     await p.click('.bar button:has-text("Next")'); await p.click('.heart:has-text("Veronica")');
-    await p.click('#t-list'); ok(/both picked Naxos/.test(await p.textContent('#list h2')), 'list names the match');
+    await p.click('#t-plan'); ok(/both picked Naxos/.test(await p.textContent('#plan h2')), 'list names the match');
     await p.click('[aria-label="Move Sifnos earlier"]'); await p.click('[aria-label="More nights on Sifnos"]');
-    ok((await p.locator('.nm b').allTextContents()).join() === 'Sifnos,Naxos,Athens', 'order'); ok(/10 nights/.test(await p.textContent('.lede')), 'nights');
-    await p.click('text=Share Veronica'); const share = await p.evaluate(() => navigator.clipboard.readText());
+    ok((await p.locator('.nm b').allTextContents()).join() === 'Sifnos,Naxos,Athens', 'order'); ok(/10 nights/.test(await p.textContent('#plan .lede')), 'nights');
+    await p.click('text="Share"'); await p.click('text=Share Veronica'); const share = await p.evaluate(() => navigator.clipboard.readText());
     await p.reload(); ok((await p.locator('.nm b').allTextContents()).join() === 'Sifnos,Naxos,Athens', 'reload keeps list');
     await p.goBack().catch(() => {});
     const [q, d] = await fresh(375, 812); await q.click('.isle:has-text("Milos")'); await q.click('.heart:has-text("Lucas")');
@@ -62,7 +66,7 @@ const audit = () => {
     ok((await q.locator('.nm b').allTextContents()).join() === 'Milos,Naxos,Sifnos,Athens', 'link merges with own picks');
     await q.click('text=Use it'); ok((await q.locator('.nm b').allTextContents()).join() === 'Sifnos,Naxos,Milos,Athens', 'shared order used');
     await q.goto(url + '#from=v&picks=<img src=x>.nope.naxos&route=naxos-999.zz-1'); await q.waitForTimeout(300);
-    ok((await q.locator('#list img').count()) === 0, 'bad link is harmless');
+    ok((await q.locator('#plan img').count()) === 0, 'bad link is harmless');
     // Polaroid photo survives a reload, then can be removed.
     await q.click('#t-shots'); const png = await q.screenshot();
     await q.setInputFiles('.frame input >> nth=0', { name: 'a.png', mimeType: 'image/png', buffer: png }); await q.waitForSelector('.frame img');
@@ -77,7 +81,7 @@ const audit = () => {
       const [r, e] = await fresh(1440, 900); await r.click('#more');
       await r.setInputFiles('dialog input[type=file]', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"app":"other"}') }); await r.waitForSelector('text=not a backup');
       await r.setInputFiles('dialog input[type=file]', '/tmp/backup.json'); await r.click('dialog >> text=Replace'); await r.click('#t-shots'); await r.waitForSelector('.frame img');
-      ok(/Our first coffee/.test(await r.textContent('.cap >> nth=0')), 'backup restores photo and caption'); await r.click('#t-list'); ok((await r.locator('.nm b').count()) > 1, 'backup restores list'); await e.close();
+      ok(/Our first coffee/.test(await r.textContent('.cap >> nth=0')), 'backup restores photo and caption'); await r.click('#t-plan'); ok((await r.locator('.nm b').count()) > 1, 'backup restores list'); await e.close();
     }
     // Offline.
     await q.evaluate(() => navigator.serviceWorker.ready); await q.waitForTimeout(500); await d.setOffline(true); await q.goto(url + '#milos'); await q.reload();
@@ -104,16 +108,27 @@ const audit = () => {
     ok(got === best, `shortest order ${got}, expected ${best}`); await p.click('#sayacts >> text=Undo'); ok((await names('.nm b')) === 'Naxos,Kefalonia,Crete,Syros,Athens', 'order undo');
     await p.click('text=Shortest order'); await p.click('text=Shortest order'); ok(/already/.test(await p.textContent('#say')), 'already shortest');
     await p.click('[aria-label="Put Athens first"]'); await p.click('[aria-label="More nights in Athens"]'); ok((await names('.nm b')).startsWith('Athens,') && /4 nights/.test(await p.textContent('.stop >> nth=0')), 'Athens first, with its own nights');
-    await p.click('text=Share Veronica'); const link = await p.evaluate(() => navigator.clipboard.readText()); { const [o, f] = await fresh(375, 812); await o.goto(link); await o.reload(); ok(/^Athens/.test(await o.textContent('.nm b >> nth=0')) && /4 nights/.test(await o.textContent('.stop >> nth=0')), 'link carries Athens'); await o.goto(url + '#from=l&picks=athens.milos&route=athens-2.milos-3&athens=<b>-99'); await o.waitForTimeout(300); ok((await o.locator('.nm b:text-is("Athens")').count()) === 1, 'Athens cannot be listed twice'); await f.close(); }
-    await p.click('.nm:has-text("Athens")'); ok((await p.getAttribute('.heart:has-text("Start here")', 'aria-pressed')) === 'true', 'Athens page shows its place'); await p.click('text=End here'); await p.click('#t-list'); ok((await names('.nm b')).endsWith(',Athens'), 'Athens last again');
-    await p.click('#t-together'); await p.click('text=Veronica starts'); for (let i = 0; i < 5; i++) await p.click('.opt >> nth=0'); await p.click('text="Start"'); for (let i = 0; i < 5; i++) await p.click('.opt >> nth=1'); ok((await p.locator('.result li').count()) === 3 && /Veronica: .*Lucas: /.test(await p.textContent('.lede >> visible=true')), 'quiz answers for both');
-    await p.click('#g-compare'); await p.selectOption('[data-k=s1]', 'naxos'); ok((await p.inputValue('[data-k=s0]')) === 'kefalonia' || (await p.inputValue('[data-k=s0]')) !== 'naxos', 'compare never shows one island twice');
+    await p.click('text="Share"'); await p.click('text=Share Veronica'); const link = await p.evaluate(() => navigator.clipboard.readText()); { const [o, f] = await fresh(375, 812); await o.goto(link); await o.reload(); ok(/^Athens/.test(await o.textContent('.nm b >> nth=0')) && /4 nights/.test(await o.textContent('.stop >> nth=0')), 'link carries Athens'); await o.goto(url + '#from=l&picks=athens.milos&route=athens-2.milos-3&athens=<b>-99'); await o.waitForTimeout(300); ok((await o.locator('.nm b:text-is("Athens")').count()) === 1, 'Athens cannot be listed twice'); await f.close(); }
+    await p.click('.nm:has-text("Athens")'); ok((await p.getAttribute('.heart:has-text("Start here")', 'aria-pressed')) === 'true', 'Athens page shows its place'); await p.click('text=End here'); await p.click('#t-plan'); ok((await names('.nm b')).endsWith(',Athens'), 'Athens last again');
+    await p.click('#g-compare'); await p.click('[data-k=quiz]'); await p.click('text=Veronica starts'); for (let i = 0; i < 5; i++) await p.click('.opt >> nth=0'); await p.click('text="Start"'); for (let i = 0; i < 5; i++) await p.click('.opt >> nth=1'); ok((await p.locator('.result li').count()) === 3 && /Veronica: .*Lucas: /.test(await p.textContent('.lede >> visible=true')), 'quiz answers for both');
+    await p.click('text=Back to compare'); await p.selectOption('[data-k=s1]', 'naxos'); ok((await p.inputValue('[data-k=s0]')) === 'kefalonia' || (await p.inputValue('[data-k=s0]')) !== 'naxos', 'compare never shows one island twice');
     await p.click('#g-when'); await p.click('[aria-label="January"]'); ok(/none fall/.test(await p.textContent('#g-panel')), 'quiet month explained'); await p.click('[aria-label="May"]'); await p.click('.season >> nth=0'); ok(await p.isVisible('#p-wild'), 'month opens its moment');
-    await p.click('#t-together'); await p.click('#g-greek'); const right = await p.evaluate(async () => { const en = document.querySelector('#together h2').textContent.slice(1, -1); return (await import('./together.js')).LINES.find((l) => l.en === en).gr; }); await p.click(`.opt:has-text("${right}")`); ok(/Σωστά/.test(await p.textContent('#g-panel')), 'right answer'); await p.click('[data-k=next]'); ok(/^1 of/.test(await p.textContent('.play .lede >> nth=0')), 'progress counts');
-    await p.click('#g-pack'); ok(/A warm layer/.test(await p.textContent('#g-panel')) && /Plato/.test(await p.textContent('#g-panel')) && !/pottery/.test(await p.textContent('#g-panel')), 'packing follows the islands'); await p.fill('#additem', '<b>Cards</b>'); await p.keyboard.press('Enter'); await p.check('.item:last-child input'); await p.reload(); await p.click('#g-pack'); ok(await p.isChecked('.item:last-child input') && /<b>Cards/.test(await p.textContent('.item:last-child')), 'own item kept as text');
+    await p.click('#t-there'); await p.click('#g-greek'); const right = await p.evaluate(async () => { const en = document.querySelector('#there h2').textContent.slice(1, -1); return (await import('./together.js')).LINES.find((l) => l.en === en).gr; }); await p.click(`.opt:has-text("${right}")`); ok(/Σωστά/.test(await p.textContent('#g-panel')), 'right answer'); await p.click('[data-k=next]'); ok(/^1 of/.test(await p.textContent('.play .lede >> nth=0')), 'progress counts');
+    await p.click('#t-plan'); await p.click('#g-pack'); ok(/A warm layer/.test(await p.textContent('#g-panel')) && /Plato/.test(await p.textContent('#g-panel')) && !/pottery/.test(await p.textContent('#g-panel')), 'packing follows the islands'); await p.fill('#additem', '<b>Cards</b>'); await p.keyboard.press('Enter'); await p.check('.item:last-child input'); await p.reload(); await p.click('#g-pack'); ok(await p.isChecked('.item:last-child input') && /<b>Cards/.test(await p.textContent('.item:last-child')), 'own item kept as text');
+    // The route is theirs: Athens can go, dates count forward, and the to sort list follows.
+    await p.click('#g-route'); await p.click('text=Leave out'); ok(!(await names('.nm b')).includes('Athens'), 'Athens can be left out'); await p.reload(); ok(await p.isVisible('text=Add Athens'), 'and stays out');
+    await p.click('text=Shortest order'); ok(/shorter|already/.test(await p.textContent('#say')), 'shortest order without Athens'); await p.click('text=Add Athens'); ok((await names('.nm b')).endsWith(',Athens'), 'Athens comes back');
+    await p.fill('#start', '2027-05-04'); ok(/From Tue, May 4/.test(await p.textContent('.stop >> nth=0')) && /From Fri, May 7/.test(await p.textContent('.stop >> nth=1')), 'dates run on from the first night');
+    await p.click('text="Share"'); await p.click('text=Share Veronica'); ok(!/2027|Bakery/.test(await p.evaluate(() => navigator.clipboard.readText())), 'links leave out dates and notes');
+    await p.click('#g-sort'); const jobs = await p.textContent('.sheet'); ok(/Somewhere to stay on Naxos/.test(jobs) && /Acropolis time slot/.test(jobs) && /to Athens/.test(jobs), 'to sort follows the route'); await p.check('[data-k=p-flights]'); await p.fill('#additem', 'Cat sitter'); await p.keyboard.press('Enter'); await p.reload(); await p.click('#g-sort'); ok(/^1 of/.test(await p.textContent('#plan h2')) && /Cat sitter/.test(await p.textContent('.sheet')), 'sorted ticks and own items stay');
+    // On the trip: a saved idea leads today, and the guide opens there by itself.
+    await p.evaluate(() => { location.hash = 'crete'; }); await p.click('#m-slow'); await p.click('#p-slow .want'); await p.click('#t-there'); await p.selectOption('#here', 'crete'); ok(/Venetian.*Saved/.test(await p.textContent('.item >> nth=0')), 'wanted ideas come first');
+    await p.check('.item >> nth=0 >> input'); ok(/Done/.test(await p.textContent('.item:last-of-type, .item >> nth=3')), 'done ideas sink'); await p.click('#g-say'); await p.click('text="Help"'); await p.click('.line >> nth=1'); ok(/γιατρό/.test(await p.textContent('#say')), 'help phrase'); await p.click('.chips >> text=Crete'); ok(/bougatsa/.test(await p.textContent('.sheet')), 'phrases for this stop'); await p.click('#g-know'); ok((await p.getAttribute('.call >> nth=0', 'href')) === 'tel:112', 'emergency call');
+    { const d = new Date(); d.setDate(d.getDate() - 4); const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; const [o, f] = await fresh(375, 812); await o.evaluate((x) => localStorage.setItem('greece-guide', JSON.stringify({ v: ['naxos', 'milos'], l: [], start: x })), iso); await o.goto('about:blank'); await o.goto(url); ok(/Milos/.test(await o.textContent('#there h2')) && /Day 5\. Athens in 2 days/.test(await o.textContent('.where')), 'opens on today during the trip'); await f.close(); }
     await p.emulateMedia({ media: 'print' }); await p.evaluate(() => dispatchEvent(new Event('beforeprint'))); ok(/Bakery by the port/.test(await p.innerText('#sheet')) && !(await p.isVisible('.shell')), 'printed plan'); await p.pdf({ path: '/tmp/plan.pdf' }); await c.close();
     const s = await b.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true }), t = await s.newPage(); await t.goto(url + '#milos');
     const at = await t.textContent('.name h2'); await t.evaluate(() => { const el = document.querySelector('.moment:not([hidden]) p'), f = (type, x) => { const o = new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 }); el.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [o], changedTouches: [o] })); }; f('touchstart', 300); f('touchend', 120); }); ok((await t.textContent('.name h2')) !== at, 'swipe turns the page'); await s.close();
+  }
   }
   await b.close(); console.log(bad ? `${bad} of ${n} failed` : `All ${n} checks passed`); process.exit(bad ? 1 : 0);
 })();

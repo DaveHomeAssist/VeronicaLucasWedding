@@ -6,7 +6,8 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { ISLANDS, PLACES, SHOTS, THEMES } from '../greece/islands.js';
 import { SEASONS, TRAITS, FIT, QUESTIONS, PACK } from '../greece/play.js';
-import { LINES, packFor, rank } from '../greece/together.js';
+import { LINES, packFor, rank, toSort, arrivals, whereNow, cleanDay } from '../greece/together.js';
+import { BEFORE, AFTER, PHRASES, KNOW, GAP, FERRIES } from '../greece/trip.js';
 
 const dir = new URL('../greece/', import.meta.url);
 const read = (f) => readFileSync(new URL(f, dir), 'utf8');
@@ -44,6 +45,20 @@ need(new Set(PACK.map((p) => p.id)).size === PACK.length, 'Packing ids repeat.')
 for (const p of PACK) need(!p.on || (p.why && p.on.every((x) => island.has(x))), `Packing ${p.id}: unknown island or no reason.`);
 need(!packFor([]).some((p) => p.on) && packFor(['sifnos']).some((p) => p.id === 'room'), 'The packing list does not follow the islands.');
 need(new Set(LINES.map((l) => l.gr)).size > 30 && LINES.every((l) => LINES.filter((x) => x.en === l.en).every((x) => x.gr === l.gr)), 'Greek practice could mark a right answer wrong.');
+
+// Practical help: phrases read as Greek, facts keep a source, and the to sort list follows the route.
+for (const [g, x] of Object.entries(PHRASES)) for (const l of x.lines) need(greek(l.gr) && l.who && l.say && l.en, `Phrase ${g}/${l.en}: incomplete, or not all Greek letters.`);
+for (const x of [...KNOW, ...BEFORE.filter((b) => b.id !== 'flights'), ...AFTER, GAP]) need(/^https:\/\//.test(x.src?.[1]) && (!x.src2 || /^https:\/\//.test(x.src2[1])), `${x.title || x.name || 'Gap'}: no source.`);
+need(/^https:/.test(FERRIES[1]), 'Ferry link missing.');
+const stops = [{ id: 'naxos', nights: 3 }, { id: 'milos', nights: 2 }, { id: 'athens', nights: 2 }], none = { start: '', todo: [] };
+const ids = (r, st = none) => toSort(st, r, () => 1).map((x) => x.id);
+need(['leg-in-naxos', 'stay-naxos', 'leg-naxos-milos', 'leg-milos-athens', 'stay-athens', 'acropolis'].every((x) => ids(stops).includes(x)) && !ids(stops).some((x) => x.startsWith('leg-out')), 'To sort does not follow the route.');
+need(ids(stops.slice(0, 2)).includes('leg-out-milos') && !ids(stops.slice(0, 2)).includes('acropolis'), 'Leaving Athens out should drop its jobs.');
+need(new Set(ids(stops)).size === ids(stops).length, 'To sort ids repeat.');
+need(cleanDay('2027-02-30') === '' && cleanDay('<b>') === '' && cleanDay('2027-05-04') === '2027-05-04', 'Bad dates get through.');
+need(arrivals(stops, '') === null && arrivals(stops, '2027-03-27')[1].getDate() === 30, 'Arrival days are wrong across the clock change.');
+const at = (y, m, d) => { const x = whereNow(stops, '2027-05-04', new Date(y, m - 1, d, 23, 30)); return [x.n, x.at, x.left, !!x.over].join(); };
+need(at(2027, 5, 4) === '0,0,3,false' && at(2027, 5, 7) === '3,1,2,false' && at(2027, 5, 11) === '7,2,0,false' && at(2027, 5, 12) === '8,2,0,true' && at(2027, 5, 1) === '-3,0,,false', 'Today does not follow the dates.');
 
 const sw = read('sw.js');
 const files = [...sw.match(/const FILES = \[([\s\S]*?)\];/)[1].matchAll(/'(.*?)'/g)].map((m) => m[1]);
