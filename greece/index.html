@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f3ecdd">
+<title>Nisiá: Greek islands for Veronica & Lucas</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preload" href="../fonts/cormorant-garamond-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="guide.css">
+<script src="theme.js"></script>
+<script type="module" src="guide.js"></script>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <h1><span lang="el" class="gr">Νησιά</span><span class="sub"><span class="long">Greek islands </span>for Veronica &amp; Lucas</span></h1>
+    <button type="button" id="theme" class="quiet" aria-pressed="false">Dark</button>
+  </header>
+  <nav class="tabs" aria-label="Sections"><div role="tablist" aria-label="Sections">
+    <button role="tab" id="t-map" aria-controls="map" aria-selected="true">Islands</button>
+    <button role="tab" id="t-list" aria-controls="list" aria-selected="false" tabindex="-1">Our list <span id="count" class="count" hidden></span></button>
+    <button role="tab" id="t-shots" aria-controls="shots" aria-selected="false" tabindex="-1">Polaroids</button>
+  </div></nav>
+  <main>
+    <section role="tabpanel" id="map" aria-labelledby="t-map">
+      <div class="chart-col">
+        <div class="filters" role="group" aria-label="Show islands with" id="filters"></div>
+        <div class="chart" id="chart">
+          <svg id="sea" aria-hidden="true" focusable="false"></svg>
+          <div id="pins"></div>
+          <button type="button" id="zoomout" class="solid" hidden>All of Greece</button>
+          <p class="credit">Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
+        </div>
+      </div>
+      <div class="side" id="side"></div>
+    </section>
+    <section role="tabpanel" id="list" aria-labelledby="t-list" hidden></section>
+    <section role="tabpanel" id="shots" aria-labelledby="t-shots" hidden></section>
+  </main>
+</div>
+<div id="say" class="say" role="status" aria-live="polite"></div>
+<noscript><p class="noscript">This guide needs JavaScript turned on.</p></noscript>
+</body>
+</html>
