@@ -20,7 +20,7 @@ const audit = () => {
 };
 (async () => {
   const b = await chromium.launch();
-  const fresh = async (w, h) => { const c = await b.newContext({ viewport: { width: w, height: h }, permissions: ['clipboard-read', 'clipboard-write'] }); const p = await c.newPage(); p.on('pageerror', (e) => ok(false, e.message)); p.on('console', (m) => m.type() === 'error' && !/ERR_INTERNET|Failed to load/.test(m.text()) && ok(false, m.text())); await p.goto(url); return [p, c]; };
+  const fresh = async (w, h) => { const c = await b.newContext({ viewport: { width: w, height: h }, permissions: ['clipboard-read', 'clipboard-write'] }); const p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => ok(false, e.message)); p.on('console', (m) => m.type() === 'error' && !/ERR_INTERNET|Failed to load/.test(m.text()) && ok(false, m.text())); await p.goto(url); return [p, c]; };
   const ids = await (async () => { const [p, c] = await fresh(800, 600); const x = await p.evaluate(async () => (await import('./islands.js')).ISLANDS.map((i) => [i.id, Object.keys(i.moments)])); await c.close(); return x; })();
   // Every island and moment, at every size: nothing cut off, nothing scrolls the page.
   await Promise.all([[1440, 900], [375, 812], [375, 667], [360, 640], [844, 390], [320, 256], [768, 1024], [3440, 1440]].map(async ([w, h]) => {
@@ -28,12 +28,16 @@ const audit = () => {
     const look = async (l) => { const r = await p.evaluate(audit); ok(!r.page && !r.out.length, `${w}x${h} ${l} page=${r.page} ${r.out.slice(0, 3)}`); };
     await look('index');
     for (const [id, ms] of ids) { await p.evaluate((x) => { location.hash = x; }, id); await p.waitForSelector(`article[aria-label]`); for (const m of ms) { if (w < 2200) await p.evaluate((x) => document.getElementById(`m-${x}`).click(), m); await look(`${id}/${m}`); } }
+    await p.evaluate(() => { localStorage.setItem('greece-guide', JSON.stringify({ v: ['naxos', 'tilos', 'crete'], l: ['naxos'], notes: { naxos: 'Ask about the bakery' } })); location.hash = 'map'; location.reload(); }); await p.waitForSelector('.isle'); await look('index with hearts');
+    await p.click('#t-together'); await look('match'); await p.click('text=Veronica starts');
+    for (let i = 0; i < 5; i++) { await look(`quiz ${i}`); await p.click('.opt >> nth=0'); } await look('handover'); await p.click('text=Skip to the answer'); await look('result');
+    for (const g of ['compare', 'when', 'greek', 'pack']) { await p.click(`#g-${g}`); await look(g); if (g === 'greek') { await p.click('.opt >> nth=1'); await look('greek answered'); } }
     for (const t of ['list', 'shots']) { await p.evaluate((x) => document.getElementById(`t-${x}`).click(), t); await look(t); }
     await c.close();
   }));
   await Promise.all(['light', 'dark'].flatMap((th) => [[1440, 900], [375, 812]].map(async ([w, h]) => {
     const [p, c] = await fresh(w, h); await p.evaluate((t) => { document.documentElement.dataset.theme = t; }, th); await p.evaluate(axe);
-    for (const x of ['map', 'crete', 'list?', 'list', 'shots']) { if (x === 'list?') { await p.click('.heart'); continue; } await p.evaluate((v) => { location.hash = v; }, x); await p.waitForTimeout(700);
+    for (const x of ['map', 'crete', 'list?', 'list', 'shots', 'together', 'g-compare', 'g-when', 'g-greek', 'g-pack', 'more']) { if (x === 'more' || x.startsWith('g-')) await p.click(`#${x}`); else if (x === 'list?') { await p.click('.heart'); continue; } else await p.evaluate((v) => { location.hash = v; }, x); await p.waitForTimeout(700);
       const v = await p.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'best-practice'] })).violations.map((q) => `${q.id}: ${q.nodes[0].target} ${q.nodes[0].failureSummary.slice(0, 160)}`)); ok(!v.length, `axe ${th} ${w} ${x} ${v.join(' | ')}`); }
     await c.close();
   })));
@@ -64,11 +68,43 @@ const audit = () => {
     await q.setInputFiles('.frame input >> nth=0', { name: 'a.png', mimeType: 'image/png', buffer: png }); await q.waitForSelector('.frame img');
     await q.reload(); await q.waitForSelector('.frame img'); ok(/1 of 12/.test(await q.textContent('#shots h2')), 'photo kept');
     await q.setInputFiles('.frame input >> nth=1', { name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }); await q.waitForTimeout(300); ok(/could not be added/.test(await q.textContent('#say')), 'bad photo explained');
-    await q.click('.rm'); await q.click('.rm'); await q.waitForSelector('.frame img', { state: 'detached' });
+    await q.click('.view'); await q.fill('#cap', 'Our first coffee'); const [pic] = await Promise.all([q.waitForEvent('download'), q.click('text=Save framed picture')]); await pic.saveAs('/tmp/framed.jpg');
+    ok(require('fs').statSync('/tmp/framed.jpg').size > 20000, 'framed picture saved');
+    await q.click('dialog >> text=Close'); await q.waitForSelector('dialog', { state: 'detached' }); ok(/Our first coffee/.test(await q.textContent('.cap >> nth=0')), 'caption kept');
+    await q.click('#more'); const [bak] = await Promise.all([q.waitForEvent('download'), q.click('text=Save a backup')]); await bak.saveAs('/tmp/backup.json'); await q.click('dialog >> text=Close');
+    await q.click('.view'); await q.click('dialog >> text=Remove'); await q.waitForSelector('.frame img', { state: 'detached' }); await q.click('#sayacts >> text=Undo'); await q.waitForSelector('.frame img'); ok(true, 'photo undo');
+    { // The backup opens on a clean device, and a wrong file changes nothing.
+      const [r, e] = await fresh(1440, 900); await r.click('#more');
+      await r.setInputFiles('dialog input[type=file]', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"app":"other"}') }); await r.waitForSelector('text=not a backup');
+      await r.setInputFiles('dialog input[type=file]', '/tmp/backup.json'); await r.click('dialog >> text=Replace'); await r.click('#t-shots'); await r.waitForSelector('.frame img');
+      ok(/Our first coffee/.test(await r.textContent('.cap >> nth=0')), 'backup restores photo and caption'); await r.click('#t-list'); ok((await r.locator('.nm b').count()) > 1, 'backup restores list'); await e.close();
+    }
     // Offline.
     await q.evaluate(() => navigator.serviceWorker.ready); await q.waitForTimeout(500); await d.setOffline(true); await q.goto(url + '#milos'); await q.reload();
     ok(/Milos/.test(await q.textContent('.name h2')), 'works offline'); ok(await q.evaluate(async () => { await document.fonts.ready; return document.fonts.check('16px "Didot GFS"', 'Μ'); }), 'fonts offline');
     await c.close(); await d.close();
+  }
+  { // Search, undo, notes, order, packing, practice, keys, printing.
+    const [p, c] = await fresh(1440, 900); const names = async (s) => (await p.locator(s).allTextContents()).join();
+    await p.fill('#find', 'φλαμινγκο'); ok((await names('.isle b')) === 'Lesvos', 'search ignores accents'); await p.fill('#find', 'watermelon'); ok((await names('.isle b')) === 'Folegandros,Milos', 'search finds food');
+    await p.fill('#find', 'zzz'); ok(/Nothing matches/.test(await p.textContent('#side')), 'empty search explained'); await p.fill('#find', 'falcon'); await p.click('.isle'); ok(await p.isVisible('#p-wild'), 'search opens the right moment');
+    ok(/picked|All islands/.test(await p.textContent('.bar')), 'island open');
+    await p.click('.note-btn'); await p.fill('#note', 'Bring the scope'); await p.keyboard.press('Escape'); await p.waitForSelector('.note-btn[aria-pressed=true]');
+    await p.click('.heart:has-text("Lucas")'); await p.click('.heart:has-text("Lucas")'); ok(/off your list/.test(await p.textContent('#say')), 'unheart message'); await p.click('#sayacts >> text=Undo'); ok((await p.getAttribute('.heart >> nth=1', 'aria-pressed')) === 'true', 'undo puts the heart back');
+    await p.focus('.bar button'); const was = await p.textContent('.name h2'); await p.keyboard.press('ArrowRight'); ok((await p.textContent('.name h2')) !== was, 'arrow key turns the page'); await p.keyboard.press('Escape'); ok(await p.isVisible('#find'), 'escape goes back');
+    await p.fill('#find', ''); await p.click('text=Surprise us'); ok(await p.isVisible('article.page'), 'surprise opens an island');
+    await p.click('.scene'); await p.click('#sayacts >> text=Show it big'); ok(await p.isVisible('.modal.full .big'), 'phrase fills the screen'); await p.keyboard.press('Escape');
+    await p.evaluate(() => { localStorage.setItem('greece-guide', JSON.stringify({ v: ['naxos', 'kefalonia', 'crete', 'syros'], l: [], notes: { naxos: 'Bakery by the port' } })); location.hash = 'list'; location.reload(); }); await p.waitForSelector('.stop');
+    await p.click('text=Shortest order'); const got = await names('.nm b'); ok(['Kefalonia,Syros,Naxos,Crete', 'Crete,Naxos,Syros,Kefalonia'].includes(got), `shortest order ${got}`); await p.click('#sayacts >> text=Undo'); ok((await names('.nm b')) === 'Naxos,Kefalonia,Crete,Syros', 'order undo');
+    await p.click('text=Shortest order'); await p.click('text=Shortest order'); ok(/already/.test(await p.textContent('#say')), 'already shortest');
+    await p.click('#t-together'); await p.click('text=Veronica starts'); for (let i = 0; i < 5; i++) await p.click('.opt >> nth=0'); await p.click('text="Start"'); for (let i = 0; i < 5; i++) await p.click('.opt >> nth=1'); ok((await p.locator('.result li').count()) === 3 && /Veronica: .*Lucas: /.test(await p.textContent('.lede >> visible=true')), 'quiz answers for both');
+    await p.click('#g-compare'); await p.selectOption('[data-k=s1]', 'naxos'); ok((await p.inputValue('[data-k=s0]')) === 'kefalonia' || (await p.inputValue('[data-k=s0]')) !== 'naxos', 'compare never shows one island twice');
+    await p.click('#g-when'); await p.click('[aria-label="January"]'); ok(/none fall/.test(await p.textContent('#g-panel')), 'quiet month explained'); await p.click('[aria-label="May"]'); await p.click('.season >> nth=0'); ok(await p.isVisible('#p-wild'), 'month opens its moment');
+    await p.click('#t-together'); await p.click('#g-greek'); const right = await p.evaluate(async () => { const en = document.querySelector('#together h2').textContent.slice(1, -1); return (await import('./together.js')).LINES.find((l) => l.en === en).gr; }); await p.click(`.opt:has-text("${right}")`); ok(/Σωστά/.test(await p.textContent('#g-panel')), 'right answer'); await p.click('[data-k=next]'); ok(/^1 of/.test(await p.textContent('.play .lede >> nth=0')), 'progress counts');
+    await p.click('#g-pack'); ok(/A warm layer/.test(await p.textContent('#g-panel')) && !/pottery/.test(await p.textContent('#g-panel')), 'packing follows the islands'); await p.fill('#additem', '<b>Cards</b>'); await p.keyboard.press('Enter'); await p.check('.item:last-child input'); await p.reload(); await p.click('#g-pack'); ok(await p.isChecked('.item:last-child input') && /<b>Cards/.test(await p.textContent('.item:last-child')), 'own item kept as text');
+    await p.emulateMedia({ media: 'print' }); await p.evaluate(() => dispatchEvent(new Event('beforeprint'))); ok(/Bakery by the port/.test(await p.innerText('#sheet')) && !(await p.isVisible('.shell')), 'printed plan'); await p.pdf({ path: '/tmp/plan.pdf' }); await c.close();
+    const s = await b.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true }), t = await s.newPage(); await t.goto(url + '#milos');
+    const at = await t.textContent('.name h2'); await t.evaluate(() => { const el = document.querySelector('.moment:not([hidden]) p'), f = (type, x) => { const o = new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 }); el.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [o], changedTouches: [o] })); }; f('touchstart', 300); f('touchend', 120); }); ok((await t.textContent('.name h2')) !== at, 'swipe turns the page'); await s.close();
   }
   await b.close(); console.log(bad ? `${bad} of ${n} failed` : `All ${n} checks passed`); process.exit(bad ? 1 : 0);
 })();
