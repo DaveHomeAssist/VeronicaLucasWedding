@@ -1,5 +1,6 @@
 import { ISLANDS, THEMES, SHOTS } from './islands.js';
 import { LAND } from './land.js';
+import { makeTogether, LINES, packFor } from './together.js';
 
 const $ = (id) => document.getElementById(id);
 const byId = new Map(ISLANDS.map((i) => [i.id, i]));
@@ -29,10 +30,22 @@ function cleanRoute(r) {
   return (Array.isArray(r) ? r : []).filter((s) => s && byId.has(s.id) && !seen.has(s.id) && seen.add(s.id))
     .map((s) => ({ id: s.id, nights: clampNights(s.nights) }));
 }
+const isShot = (x) => SHOTS.some((p) => p.id === x);
+const strings = (a) => [...new Set((Array.isArray(a) ? a : []).filter((x) => typeof x === 'string'))];
+const texts = (o, ok, max) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, t]) => ok(k) && typeof t === 'string' && t.trim()).map(([k, t]) => [k, t.slice(0, max)]));
+/** Saved data, share links and backup files all pass through here, so anything unknown is dropped. */
+function clean(s) {
+  s = s && typeof s === 'object' ? s : {};
+  return {
+    v: cleanIds(s.v), l: cleanIds(s.l), route: cleanRoute(s.route), film: strings(s.film).filter(isShot),
+    notes: texts(s.notes, (k) => byId.has(k), 400), caps: texts(s.caps, isShot, 40),
+    learnt: strings(s.learnt).filter((x) => LINES.some((l) => l.key === x)), packed: strings(s.packed).slice(0, 200),
+    mine: (Array.isArray(s.mine) ? s.mine : []).filter((m) => m && typeof m.id === 'string' && /^my\w+$/.test(m.id) && typeof m.name === 'string').slice(0, 100).map((m) => ({ id: m.id, name: m.name.slice(0, 60) })),
+    slow: s.slow === true,
+  };
+}
 function load() {
-  let s = {};
-  try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-  return { v: cleanIds(s.v), l: cleanIds(s.l), route: cleanRoute(s.route), film: (Array.isArray(s.film) ? s.film : []).filter((x) => SHOTS.some((p) => p.id === x)) };
+  try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch { return clean(); }
 }
 let state = load();
 let saveFailed = false;
@@ -46,25 +59,54 @@ function save() {
 }
 
 // ── Speaking Greek ───────────────────────────────────────────────────
-let sayTimer;
-function toast(...kids) {
-  const box = $('say');
-  box.replaceChildren(...kids); box.classList.add('on');
-  clearTimeout(sayTimer); sayTimer = setTimeout(() => box.classList.remove('on'), 6000);
+let sayTimer, sayFrom;
+const hush = () => { clearTimeout(sayTimer); $('say').classList.remove('on'); };
+const linger = () => { clearTimeout(sayTimer); sayTimer = setTimeout(hush, 8000); };
+/** A short message. `acts` are [label, what it does] buttons, such as Undo. */
+function toast(kids, acts = []) {
+  sayFrom = document.activeElement;
+  $('saytext').replaceChildren(...[kids].flat());
+  $('sayacts').replaceChildren(...acts.map(([label, fn]) => h('button', { type: 'button', onclick: fn }, label)), h('button', { type: 'button', 'aria-label': 'Close message', onclick: () => { hush(); if (sayFrom?.isConnected) sayFrom.focus(); } }, '×'));
+  $('say').classList.add('on'); linger();
+}
+for (const e of ['pointerenter', 'focusin']) $('say').addEventListener(e, () => clearTimeout(sayTimer));
+for (const e of ['pointerleave', 'focusout']) $('say').addEventListener(e, () => { if ($('say').classList.contains('on')) linger(); });
+/** Puts the list back the way it was before a change. */
+function undoable(message, before) {
+  toast(message, [['Undo', () => { state = clean(before); save(); hush(); show(current, false); }]]);
+}
+const snapshot = () => JSON.parse(JSON.stringify(state));
+function modal(label, ...kids) {
+  const d = h('dialog', { class: 'modal', 'aria-label': label, onclick: (e) => { if (e.target === d) d.close(); } }, h('div', { class: 'inner' }, kids, h('button', { type: 'button', class: 'quiet end', onclick: () => d.close() }, 'Close')));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d); d.showModal();
+  return d;
 }
 const greekVoice = () => ('speechSynthesis' in window ? speechSynthesis.getVoices().find((v) => /^el\b/i.test(v.lang)) : null);
 if ('speechSynthesis' in window) speechSynthesis.getVoices(); // starts the voice list loading
+/** Says it aloud if this device has a Greek voice. */
+function voice(gr) {
+  const v = greekVoice();
+  if (!v) return false;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(gr.replace(/;/g, '?'));
+  u.voice = v; u.lang = v.lang; u.rate = state.slow ? 0.55 : 0.85;
+  speechSynthesis.speak(u);
+  return true;
+}
+function showBig(gr, say, en) {
+  hush();
+  const d = modal('Show this to someone', h('p', { class: 'big', lang: 'el' }, gr), h('p', {}, `${say}: ${en}`), greekVoice() && h('button', { type: 'button', class: 'solid', onclick: () => voice(gr) }, 'Hear it'));
+  d.classList.add('full');
+}
 function speak(gr, say, en, from) {
   document.querySelectorAll('.w.on').forEach((x) => x.classList.remove('on'));
   if (from?.classList.contains('w')) from.classList.add('on');
-  const voice = greekVoice();
-  if (voice) {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(gr.replace(/;/g, '?'));
-    u.voice = voice; u.lang = voice.lang; u.rate = 0.85;
-    speechSynthesis.speak(u);
-  }
-  toast(h('b', { lang: 'el' }, gr), h('br'), `${say}: ${en}`, voice ? '' : h('small', {}, h('br'), 'No Greek voice on this device, so read it aloud.'));
+  const heard = voice(gr);
+  const again = () => speak(gr, say, en, from);
+  toast([h('b', { lang: 'el' }, gr), h('br'), `${say}: ${en}`, heard ? '' : h('small', {}, h('br'), 'No Greek voice on this device, so read it aloud.')], [
+    ...(heard ? [['Again', again], [state.slow ? 'Normal speed' : 'Slower', () => { state.slow = !state.slow; save(); again(); }]] : []),
+    ['Show it big', () => showBig(gr, say, en)]]);
 }
 const word = (gr, say, en) => h('button', { type: 'button', class: 'w', lang: 'el', 'aria-label': `${gr}, ${en}. Hear it.`, onclick: (e) => speak(gr, say, en, e.currentTarget) }, gr);
 /** Turns "[[Greek|say|meaning]]" into a word you can tap, with its meaning beside it. */
@@ -85,6 +127,7 @@ const project = (lon, lat) => [(lon - BOX[0]) * U, (merc(BOX[3]) - merc(lat)) * 
 const FULL = [project(20, 40)[0], project(20, 39.75)[1], project(28.2, 40)[0], project(20, 34.75)[1]];
 const CYC = [project(24.0, 0)[0], project(0, 37.62)[1], project(25.9, 0)[0], project(0, 36.22)[1]];
 const pinned = new Map();
+const pickedBy = (id) => ['v', 'l'].filter((w) => state[w].includes(id)).map((w) => PEOPLE[w]);
 let view = [...FULL], target = 'all', selected = null, raf = 0;
 const filters = new Set();
 const matches = (i) => [...filters].every((f) => i.moments[f]);
@@ -128,6 +171,9 @@ function draw() {
     el.hidden = i.group === 'cyclades' && !near;
     el.classList.toggle('off', !matches(i));
     el.setAttribute('aria-current', selected === i.id);
+    const by = pickedBy(i.id);
+    el.dataset.hearts = '\u2665\uFE0E'.repeat(by.length);
+    if (by.length) el.setAttribute('aria-label', `${i.name}, picked by ${by.join(' and ')}`); else el.removeAttribute('aria-label');
     place(el, i.lon, i.lat, i.side === 'l');
   }
   const n = ISLANDS.filter((i) => i.group && matches(i)).length;
@@ -169,27 +215,55 @@ function renderSide() {
   $('map').classList.toggle('open', !!selected);
   $('side').replaceChildren(...(selected ? [islandPage(byId.get(selected))] : index()));
 }
+let query = '';
+/** Accents, case and the final sigma should not get in the way of a search. */
+const norm = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
+/** Where an island matches the search: '' for its name or tagline, or the theme that mentions it. */
+function hit(i) {
+  const x = norm(query.trim());
+  if (!x || norm(`${i.name} ${i.gr}`).includes(x)) return '';
+  const theme = Object.keys(i.moments).find((k) => { const m = i.moments[k]; return norm([m.title, m.text.replace(/[[\]|]+/g, ' '), m.line.gr, m.line.en].join(' ')).includes(x); });
+  return theme ?? (norm(i.tag).includes(x) ? '' : undefined);
+}
 function index() {
-  const found = ISLANDS.filter(matches);
-  const names = [...filters].map((f) => THEMES[f].label.toLowerCase());
+  const title = h('h2', { 'aria-live': 'polite' }), rows = h('ul', { class: 'scroll', tabindex: '0', 'aria-label': 'Islands' });
+  const fill = () => {
+    const found = ISLANDS.filter(matches).map((i) => [i, hit(i)]).filter(([, k]) => k !== undefined);
+    const names = [...filters].map((f) => THEMES[f].label.toLowerCase());
+    const what = [query.trim() && `“${query.trim()}”`, names.join(' + ')].filter(Boolean).join(' and ');
+    title.textContent = what ? `${found.length} ${found.length === 1 ? 'island' : 'islands'} for ${what}` : 'Where would you go first?';
+    rows.replaceChildren(...found.map(([i, k]) => { const by = pickedBy(i.id); return h('li', {},
+      h('button', { type: 'button', class: 'isle', 'data-isle': i.id, onclick: () => open(i.id, undefined, k) }, h('b', {}, i.name, by.length > 0 && h('span', { class: 'by' }, `\u2665\uFE0E ${by.length > 1 ? 'both' : by[0]}`)), h('span', { class: 'gr', lang: 'el' }, i.gr), h('small', {}, k ? `${THEMES[k].label}: ${i.moments[k].title}` : i.tag))); }));
+    if (!found.length) rows.append(h('li', { class: 'empty' }, 'Nothing matches. Try a food, a bird or a Greek word.'));
+  };
+  fill();
   return [
-    h('div', { class: 'intro' },
-      h('h2', {}, names.length ? `${found.length} ${found.length === 1 ? 'island' : 'islands'} for ${names.join(' + ')}` : 'Where would you go first?'),
-      h('p', {}, 'Open an island, tap any Greek word to hear it, and each heart the ones you like.')),
-    h('ul', { class: 'scroll', tabindex: '0', 'aria-label': 'Islands' }, found.map((i) => h('li', {},
-      h('button', { type: 'button', class: 'isle', 'data-isle': i.id, onclick: () => open(i.id) }, h('b', {}, i.name), h('span', { class: 'gr', lang: 'el' }, i.gr), h('small', {}, i.tag))))),
+    h('div', { class: 'intro' }, title,
+      h('p', {}, 'Open an island, tap any Greek word to hear it, and each heart the ones you like.'),
+      h('div', { class: 'find' }, h('input', { type: 'search', id: 'find', placeholder: 'Search food, birds, Greek', 'aria-label': 'Search the islands', autocomplete: 'off', value: query, oninput: (e) => { query = e.target.value; fill(); } }),
+        h('button', { type: 'button', class: 'quiet', onclick: surprise }, 'Surprise us'))),
+    rows,
   ];
 }
+function surprise() {
+  const pool = ISLANDS.filter(matches), fresh = pool.filter((i) => i.id !== lastSurprise && pickedBy(i.id).length < 2), from = fresh.length ? fresh : pool;
+  if (!from.length) { toast('No island has all of those. Turn a filter off first.'); return; }
+  const i = from[Math.floor(Math.random() * from.length)];
+  lastSurprise = i.id; open(i.id);
+  toast([h('b', { lang: 'el' }, 'Γιατί όχι;'), h('br'), `ya-TEE O-khee: why not? How about ${i.name}.`]);
+}
+let lastSurprise = null;
 function heart(i, who) {
   const icon = s('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
   icon.append(s('path', { d: 'M12 20.5S3.5 15.3 3.5 9.3A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8.5 2.5c0 6-8.5 11.2-8.5 11.2Z' }));
   return h('button', { type: 'button', class: 'heart', 'aria-pressed': state[who].includes(i.id), 'aria-label': `${PEOPLE[who]} likes ${i.name}`, onclick: (e) => {
-    const on = !state[who].includes(i.id);
+    const on = !state[who].includes(i.id), before = snapshot();
     state[who] = on ? [...state[who], i.id] : state[who].filter((x) => x !== i.id);
     e.currentTarget.setAttribute('aria-pressed', on);
     save(); draw();
     if (saveFailed) toast('This browser would not save that. It will be gone when you close the page.');
-    else if (on && state.v.includes(i.id) && state.l.includes(i.id)) toast(h('b', { lang: 'el' }, 'Πάμε!'), h('br'), `PA-meh: let's go! You both picked ${i.name}.`);
+    else if (on && state.v.includes(i.id) && state.l.includes(i.id)) toast([h('b', { lang: 'el' }, 'Πάμε!'), h('br'), `PA-meh: let's go! You both picked ${i.name}.`]);
+    else if (!on && !pickedBy(i.id).length) undoable(`${i.name} is off your list.`, before);
   } }, icon, PEOPLE[who]);
 }
 function islandPage(i) {
@@ -205,7 +279,8 @@ function islandPage(i) {
   return h('article', { class: 'page', 'aria-label': i.name },
     h('div', { class: 'bar' }, h('button', { type: 'button', class: 'quiet', onclick: () => close() }, 'All islands'), h('div', {}, step(-1), step(1))),
     h('div', { class: 'name' }, h('h2', {}, i.name), word(i.gr, i.say, i.name)),
-    h('div', { class: 'hearts' }, heart(i, 'v'), heart(i, 'l')),
+    h('div', { class: 'hearts' }, heart(i, 'v'), heart(i, 'l'),
+      h('button', { type: 'button', class: 'quiet note-btn', 'aria-pressed': !!state.notes[i.id], onclick: () => editNote(i) }, 'Note')),
     h('div', { class: 'moments', role: 'tablist', 'aria-label': `${i.name} by theme` }, keys.map((k, n) => h('button', { type: 'button', role: 'tab', id: `m-${k}`, 'aria-controls': `p-${k}`, 'aria-selected': k === moment, tabindex: k === moment ? 0 : -1, onclick: () => pick(k), onkeydown: (e) => {
       const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (d) { e.preventDefault(); pick(keys[(n + d + keys.length) % keys.length], true); }
@@ -216,10 +291,18 @@ function islandPage(i) {
         h('h3', {}, m.title), h('p', {}, rich(m.text)),
         h('button', { type: 'button', class: 'scene', onclick: (e) => speak(L.gr, L.say, L.en, e.currentTarget) },
           h('small', {}, h('span', {}, L.who), h('span', {}, 'Hear it')), h('b', { lang: 'el' }, L.gr), h('i', {}, L.say), h('em', {}, L.en)),
-        h('p', { class: 'src' }, 'Source: ', link(m.src), m.src2 ? [', ', link(m.src2)] : null));
+        h('p', { class: 'src' }, 'Source: ', link(m.src), m.src2 ? [', ', link(m.src2)] : null, k === 'go' ? ['. ', link(['Open in Google Maps', `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${i.name}, Greece`)}`])] : null));
     })));
 }
-function open(id, focus = '.bar button') {
+function editNote(i) {
+  const before = snapshot();
+  const area = h('textarea', { id: 'note', rows: '5', maxlength: '400', placeholder: 'A taverna someone told you about, a beach to find…', oninput: () => { state.notes[i.id] = area.value; if (!area.value.trim()) delete state.notes[i.id]; save(); } }, state.notes[i.id] || '');
+  const d = modal(`Note on ${i.name}`, h('h2', {}, h('label', { for: 'note' }, `Your note on ${i.name}`)), area, h('p', { class: 'src' }, 'Saved as you type, on this device only.'));
+  d.addEventListener('close', () => { $('side').querySelector('.note-btn')?.setAttribute('aria-pressed', !!state.notes[i.id]); if (before.notes[i.id] && !state.notes[i.id]) undoable('Note removed.', before); });
+  area.focus();
+}
+function open(id, focus = '.bar button', theme) {
+  if (theme) moment = theme;
   if (current !== 'map') show('map');
   selected = id;
   renderSide();
@@ -231,6 +314,24 @@ function close(refocus = true) {
   const was = selected;
   selected = null; renderSide(); draw(); setHash('map');
   if (refocus) $('side').querySelector(`[data-isle="${was}"]`)?.focus();
+}
+
+// Swipe on a phone, or use the arrow keys, to move between islands. Escape goes back.
+{
+  let from = null;
+  const turn = (d) => $('side').querySelector(`[data-step="${d}"]`)?.click();
+  $('side').addEventListener('touchstart', (e) => { from = selected && e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  $('side').addEventListener('touchend', (e) => {
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from[0], dy = e.changedTouches[0].clientY - from[1];
+    from = null;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) turn(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  addEventListener('keydown', (e) => {
+    if (current !== 'map' || !selected || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || document.querySelector('dialog') || e.target.closest?.('[role=tablist],input,textarea,select')) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); turn(e.key === 'ArrowRight' ? 1 : -1); }
+    if (e.key === 'Escape') close();
+  });
 }
 
 // ── Our list ─────────────────────────────────────────────────────────
@@ -249,7 +350,7 @@ async function share(who) {
     try { await navigator.share({ title: `${PEOPLE[who]}'s Greek islands`, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   try { await navigator.clipboard.writeText(url); toast(`${PEOPLE[who]}'s link is copied. Open it on the other phone to combine your picks.`); }
-  catch { toast('Copy this link: ', h('span', { style: 'user-select:all;overflow-wrap:anywhere' }, url)); $('say').style.pointerEvents = 'auto'; }
+  catch { toast(['Copy this link: ', h('span', { style: 'user-select:all;overflow-wrap:anywhere' }, url)]); }
 }
 function readShare() {
   const p = new URLSearchParams(location.hash.slice(1)), who = p.get('from');
@@ -266,6 +367,28 @@ function readShare() {
   toast(`${PEOPLE[who]}'s picks are on your list.`);
   return true;
 }
+/** The shortest straight line order through every stop, trying each last stop for each group of stops. */
+function shortest(ids) {
+  const at = ids.map((x) => byId.get(x)), n = at.length, best = new Map();
+  for (let i = 0; i < n; i++) best.set(`${1 << i},${i}`, [0, [i]]);
+  for (let m = 1; m < 1 << n; m++) for (let i = 0; i < n; i++) {
+    const cur = best.get(`${m},${i}`); if (!cur) continue;
+    for (let j = 0; j < n; j++) if (!(m & (1 << j))) {
+      const k = `${m | (1 << j)},${j}`, d = cur[0] + km(at[i], at[j]);
+      if (!best.has(k) || d < best.get(k)[0]) best.set(k, [d, [...cur[1], j]]);
+    }
+  }
+  const [d, path] = at.map((_, i) => best.get(`${(1 << n) - 1},${i}`)).sort((a, b) => a[0] - b[0])[0];
+  if (path[0] > path[n - 1]) path.reverse(); // same length both ways, so stay close to their own order
+  return { d, ids: path.map((i) => ids[i]) };
+}
+const total = (ids) => ids.slice(1).reduce((n, x, i) => n + km(byId.get(ids[i]), byId.get(x)), 0);
+function tidy() {
+  const ids = state.route.map((r) => r.id), was = total(ids), s = shortest(ids), before = snapshot();
+  if (s.d >= was) { toast('This is already the shortest order.'); return; }
+  state.route = s.ids.map((id) => state.route.find((r) => r.id === id)); save(); renderList('[data-k="tidy"]');
+  undoable(`${was - s.d} km shorter in a straight line. Check that the ferries run that way.`, before);
+}
 function renderList(focus) {
   const both = state.route.filter((r) => state.v.includes(r.id) && state.l.includes(r.id)).map((r) => byId.get(r.id).name);
   const nights = state.route.reduce((n, r) => n + r.nights, 0);
@@ -275,7 +398,7 @@ function renderList(focus) {
     const i = byId.get(r.id), prev = n && byId.get(state.route[n - 1].id);
     const who = ['v', 'l'].filter((w) => state[w].includes(r.id)).map((w) => PEOPLE[w]).join(' and ');
     return h('li', { class: 'stop' }, h('span', { class: 'n' }, n + 1),
-      h('button', { type: 'button', class: 'nm', onclick: () => open(i.id) }, h('b', {}, i.name), h('small', {}, `${who}${prev ? `. ${km(prev, i)} km from ${prev.name}` : ''}`)),
+      h('button', { type: 'button', class: 'nm', onclick: () => open(i.id) }, h('b', {}, i.name), h('small', {}, `${who}${prev ? `. ${km(prev, i)} km from ${prev.name}` : ''}`), state.notes[r.id] && h('small', { class: 'mynote' }, state.notes[r.id])),
       h('div', { class: 'step nt' }, h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}n-1`, 'aria-label': `Fewer nights on ${i.name}`, disabled: r.nights <= 1, onclick: () => change(r, -1) }, '−'), h('span', {}, `${r.nights} ${r.nights === 1 ? 'night' : 'nights'}`), h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}n1`, 'aria-label': `More nights on ${i.name}`, disabled: r.nights >= 14, onclick: () => change(r, 1) }, '+')),
       h('div', { class: 'step mv' }, h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}-1`, 'aria-label': `Move ${i.name} earlier`, disabled: n === 0, onclick: () => move(n, -1) }, '↑'), h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}1`, 'aria-label': `Move ${i.name} later`, disabled: n === state.route.length - 1, onclick: () => move(n, 1) }, '↓')));
   });
@@ -287,7 +410,7 @@ function renderList(focus) {
       h('button', { type: 'button', class: 'quiet', onclick: () => { incoming = null; renderList(); } }, 'Keep ours'))),
     stops.length ? h('ol', { class: 'scroll stops', tabindex: '0', 'aria-label': 'Islands in order' }, stops)
       : h('div', { class: 'scroll stops empty' }, h('p', {}, 'Nothing here yet. Open an island and press a heart.')),
-    h('div', { class: 'row' }, stops.length ? ['v', 'l'].filter((w) => state[w].length).map((w) => h('button', { type: 'button', class: 'solid', onclick: () => share(w) }, `Share ${PEOPLE[w]}'s picks`)) : h('button', { type: 'button', class: 'solid', onclick: () => show('map') }, 'See the islands')),
+    h('div', { class: 'row' }, stops.length ? ['v', 'l'].filter((w) => state[w].length).map((w) => h('button', { type: 'button', class: 'solid', onclick: () => share(w) }, `Share ${PEOPLE[w]}'s picks`)).concat(stops.length > 2 ? h('button', { type: 'button', class: 'quiet', 'data-k': 'tidy', onclick: tidy }, 'Shortest order') : [], h('button', { type: 'button', class: 'quiet', onclick: () => window.print() }, 'Print')) : h('button', { type: 'button', class: 'solid', onclick: () => show('map') }, 'See the islands')),
   ].filter(Boolean));
   if (focus) { const f = $('list').querySelector(focus); (f?.disabled ? f.parentElement.querySelector('button:not(:disabled)') : f)?.focus(); }
 }
@@ -315,6 +438,58 @@ async function shrink(file) {
   if (!blob) throw new Error('no image');
   return blob;
 }
+async function addPhoto(id, file) {
+  try {
+    const blob = await shrink(file);
+    await putPhoto(id, blob); renderShots(`[data-k="${id}"]`); return true;
+  } catch { toast('That photo could not be added. Try a JPEG or PNG, or free up some space.'); return false; }
+}
+async function putPhoto(id, blob) {
+  await store('readwrite', (o) => o.put(blob, id));
+  if (urls.has(id)) URL.revokeObjectURL(urls.get(id));
+  urls.set(id, URL.createObjectURL(blob));
+}
+/** Draws the photo in its white frame with the caption, ready to save or send. */
+async function framed(p) {
+  await Promise.all(['italic 500 64px Cormorant', '400 40px "Didot GFS"'].map((f) => document.fonts.load(f, 'aΑ')));
+  const img = await createImageBitmap(await store('readonly', (o) => o.get(p.id)));
+  const c = h('canvas', { width: 1080, height: 1300 }), g = c.getContext('2d'), side = Math.min(img.width, img.height);
+  g.fillStyle = '#fdfbf5'; g.fillRect(0, 0, 1080, 1300);
+  g.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 60, 60, 960, 960);
+  g.textAlign = 'center'; g.fillStyle = '#2c2825'; g.font = 'italic 500 64px Cormorant, serif'; g.fillText(state.caps[p.id] || p.name, 540, 1135, 960);
+  g.fillStyle = '#7a3328'; g.font = '400 40px "Didot GFS", serif'; g.fillText(p.gr, 540, 1210, 960);
+  const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92));
+  if (!blob) throw new Error('no image');
+  return blob;
+}
+function saveFile(blob, name) {
+  const url = URL.createObjectURL(blob);
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function viewPhoto(p) {
+  const status = h('p', { class: 'src', role: 'status' }), cap = h('input', { type: 'text', id: 'cap', maxlength: '40', autocomplete: 'off', placeholder: p.name, value: state.caps[p.id] || '', oninput: () => { state.caps[p.id] = cap.value; if (!cap.value.trim()) delete state.caps[p.id]; save(); } });
+  const pick = h('input', { type: 'file', accept: 'image/*', 'aria-label': `Change photo: ${p.name}`, onchange: async () => { if (pick.files[0]) { d.close(); await addPhoto(p.id, pick.files[0]); } } });
+  const d = modal(p.name, h('img', { class: 'photo', src: urls.get(p.id), alt: state.caps[p.id] || p.name }), h('label', { for: 'cap' }, 'Caption'), cap,
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'solid', onclick: async () => {
+        try {
+          const blob = await framed(p), file = new File([blob], `${p.id}-polaroid.jpg`, { type: 'image/jpeg' });
+          if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+          else { saveFile(blob, file.name); status.textContent = 'Saved to your downloads.'; }
+        } catch (e) { if (e.name !== 'AbortError') status.textContent = 'That picture could not be made.'; }
+      } }, 'Save framed picture'),
+      h('span', { class: 'quiet file' }, 'Change', pick),
+      h('button', { type: 'button', class: 'quiet', onclick: async () => {
+        try {
+          const blob = await store('readonly', (o) => o.get(p.id));
+          await store('readwrite', (o) => o.delete(p.id)); URL.revokeObjectURL(urls.get(p.id)); urls.delete(p.id);
+          d.close(); renderShots(`[data-k="${p.id}"]`);
+          toast('Photo removed.', [['Undo', async () => { try { await putPhoto(p.id, blob); hush(); if (current === 'shots') renderShots(`[data-k="${p.id}"]`); } catch { toast('That photo could not be put back.'); } }]]);
+        } catch { status.textContent = 'That photo could not be removed.'; }
+      } }, 'Remove')), status);
+  d.addEventListener('close', () => { if (current === 'shots') renderShots(`[data-k="${p.id}"]`); });
+}
 let shotPage = 0;
 function layout() {
   const w = innerWidth, t = innerHeight;
@@ -331,39 +506,77 @@ function renderShots(focus) {
     h('p', { class: 'lede' }, 'Add a photo, or tick the ones you shot on real film. Photos stay in this browser on this device.'),
     h('div', { class: 'pgrid', style: `--c:${c};--r:${r}` }, SHOTS.slice(shotPage * per, (shotPage + 1) * per).map((p) => {
       const url = urls.get(p.id), film = state.film.includes(p.id);
-      const input = h('input', { type: 'file', accept: 'image/*', 'aria-label': `${url ? 'Change' : 'Add'} photo: ${p.name}`, 'data-k': p.id, onchange: async (e) => {
-        const file = e.target.files[0]; if (!file) return;
-        try {
-          const blob = await shrink(file);
-          await store('readwrite', (o) => o.put(blob, p.id));
-          if (urls.has(p.id)) URL.revokeObjectURL(urls.get(p.id));
-          urls.set(p.id, URL.createObjectURL(blob)); renderShots(`[data-k="${p.id}"]`);
-        } catch { toast('That photo could not be added. Try a JPEG or PNG, or free up some space.'); }
-      } });
+      const input = url ? h('button', { type: 'button', class: 'view', 'data-k': p.id, 'aria-label': `Open photo: ${state.caps[p.id] || p.name}`, onclick: () => viewPhoto(p) })
+        : h('input', { type: 'file', accept: 'image/*', 'aria-label': `Add photo: ${p.name}`, 'data-k': p.id, onchange: (e) => { if (e.target.files[0]) addPhoto(p.id, e.target.files[0]); } });
       return h('figure', { class: 'pola', style: 'margin:0' },
-        h('div', { class: 'frame' }, url ? h('img', { src: url, alt: p.name }) : h('span', {}, film ? 'On film' : 'Add photo'), input),
-        h('figcaption', { class: 'cap' }, h('b', {}, p.name), word(p.gr, p.say, p.name.toLowerCase()),
-          url ? h('button', { type: 'button', class: 'rm', 'aria-label': `Remove photo: ${p.name}`, onclick: async () => {
-            if (removeArmed !== p.id) { removeArmed = p.id; toast('Press × again to remove this photo.'); return; }
-            removeArmed = null;
-            try { await store('readwrite', (o) => o.delete(p.id)); URL.revokeObjectURL(url); urls.delete(p.id); renderShots(`[data-k="${p.id}"]`); } catch { toast('That photo could not be removed.'); }
-          } }, '×')
+        h('div', { class: 'frame' }, url ? h('img', { src: url, alt: '' }) : h('span', {}, film ? 'On film' : 'Add photo'), input),
+        h('figcaption', { class: 'cap' }, h('b', {}, (url && state.caps[p.id]) || p.name), word(p.gr, p.say, p.name.toLowerCase()),
+          url ? null
             : h('label', { title: 'Shot on film' }, h('input', { type: 'checkbox', checked: film, 'data-k': `f${p.id}`, 'aria-label': `Shot on film: ${p.name}`, onchange: (e) => { state.film = e.target.checked ? [...state.film, p.id] : state.film.filter((x) => x !== p.id); save(); renderShots(`[data-k="f${p.id}"]`); } }))));
     })));
   if (focus) $('shots').querySelector(focus)?.focus();
 }
-let removeArmed = null;
 let lastLayout = '';
 addEventListener('resize', () => { const l = layout().join(); if (current === 'shots' && l !== lastLayout) renderShots(); lastLayout = l; });
 
+// ── Printed plan ─────────────────────────────────────────────────────
+addEventListener('beforeprint', () => {
+  const ids = state.route.map((r) => r.id), nights = state.route.reduce((n, r) => n + r.nights, 0);
+  $('sheet').replaceChildren(h('h1', {}, "Veronica and Lucas's Greek islands"),
+    ...(ids.length ? [h('p', {}, `${nights} ${nights === 1 ? 'night' : 'nights'}, ${ids.length} ${ids.length === 1 ? 'island' : 'islands'}`),
+      h('ol', {}, state.route.map((r) => { const i = byId.get(r.id); return h('li', {}, h('h2', {}, `${i.name}, ${r.nights} ${r.nights === 1 ? 'night' : 'nights'}`), state.notes[i.id] && h('p', { class: 'mynote' }, state.notes[i.id]),
+        Object.keys(i.moments).filter((k) => k !== 'go').map((k) => h('p', {}, h('b', {}, i.moments[k].title), '. ', h('span', { lang: 'el' }, i.moments[k].line.gr), ` ${i.moments[k].line.say}. ${i.moments[k].line.en}`))); })),
+      h('h2', {}, 'To pack'), h('ul', { class: 'packs' }, [...packFor(ids), ...state.mine].map((p) => h('li', {}, p.name)))] : [h('p', {}, 'No islands picked yet.')]));
+});
+
+// ── More: backup, restore, offline ───────────────────────────────────
+const asData = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
+function fromData(t) {
+  const m = typeof t === 'string' && /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(t);
+  return m ? new Blob([Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }) : null;
+}
+async function backup() {
+  const photos = {};
+  for (const p of SHOTS) { const b = await store('readonly', (o) => o.get(p.id)); if (b) photos[p.id] = await asData(b); }
+  saveFile(new Blob([JSON.stringify({ app: KEY, version: 1, state, photos })], { type: 'application/json' }), 'greek-islands-backup.json');
+}
+async function offlineReady() {
+  if (!('caches' in window)) return false;
+  try { return !!(await navigator.serviceWorker?.getRegistration())?.active && !!(await caches.match('./')); } catch { return false; }
+}
+$('more').addEventListener('click', () => {
+  const status = h('p', { role: 'status', class: 'src' }), off = h('p', {}, 'Checking offline use…');
+  const file = h('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'Restore a backup file', onchange: async () => {
+    const picked = file.files[0]; file.value = '';
+    if (!picked) return;
+    try {
+      const data = JSON.parse(await picked.text());
+      if (data?.app !== KEY) throw new Error('not ours');
+      const next = clean(data.state), photos = SHOTS.map((p) => [p.id, fromData(data.photos?.[p.id])]).filter(([, b]) => b);
+      status.replaceChildren(`This backup has ${next.route.length} islands and ${photos.length} photos. It replaces the list, notes and ticks on this device. `, h('button', { type: 'button', class: 'solid', onclick: async () => {
+        const before = snapshot();
+        try { for (const [id, b] of photos) await putPhoto(id, b); } catch { status.textContent = 'The photos did not fit on this device, so your list was left alone.'; return; }
+        state = next; save(); d.close(); show(current, false); undoable('Backup restored.', before);
+      } }, 'Replace'));
+    } catch { status.textContent = 'That is not a backup from this guide.'; }
+  } });
+  const d = modal('More', h('h2', {}, 'More'), off,
+    h('p', {}, 'Your list, notes and photos live only in this browser. A backup file moves them to another device.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'solid', onclick: async () => { try { await backup(); status.textContent = 'Backup saved to your downloads.'; } catch { status.textContent = 'The backup could not be made.'; } } }, 'Save a backup'),
+      h('span', { class: 'quiet file' }, 'Restore', file)), status);
+  offlineReady().then((yes) => { off.textContent = yes ? 'Saved on this device. It opens with no signal.' : 'Not saved for offline use yet. Open it once with a good signal.'; });
+});
+
 // ── Sections, address bar and theme ──────────────────────────────────
 let current = 'map';
+const together = makeTogether({ h, box: $('together'), word, voice, open: (id, theme) => open(id, undefined, theme), get: () => state, save, km, people: PEOPLE });
 const tabs = [...document.querySelectorAll('.tabs [role=tab]')];
 function setHash(x) { if (location.hash !== `#${x}`) history.pushState(null, '', `#${x}`); }
 function show(id, push = true) {
   current = id;
   for (const t of tabs) { const on = t.getAttribute('aria-controls') === id; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; }
   if (id === 'list') renderList();
+  if (id === 'together') together.render();
   if (id === 'shots') { renderShots(); loadPhotos().then(() => { if (current === 'shots' && urls.size) renderShots(); }); }
   if (id === 'map') { renderSide(); draw(); }
   if (push) setHash(id === 'map' && selected ? selected : id);
@@ -377,7 +590,7 @@ function route() {
   const x = location.hash.slice(1);
   if (byId.has(x)) { selected = x; target = byId.get(x).group || x; view = [...boxFor(target)]; show('map', false); return; }
   selected = null; if (target !== 'all') { target = 'all'; view = [...FULL]; }
-  show(['list', 'shots'].includes(x) ? x : 'map', false);
+  show(['list', 'together', 'shots'].includes(x) ? x : 'map', false);
 }
 addEventListener('popstate', route);
 addEventListener('hashchange', () => { if (location.hash.includes('from=')) route(); });
