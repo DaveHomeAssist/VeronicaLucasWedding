@@ -1,6 +1,6 @@
 // Keeps the guide working with no signal. Online, fresh files always win.
-const CACHE = 'greece-guide-v2';
-const FILES = ['./', 'guide.css', 'theme.js', 'guide.js', 'islands.js', 'land.js', 'together.js', 'play.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+const CACHE = 'greece-guide-v3';
+const FILES = ['./', 'guide.css', 'theme.js', 'guide.js', 'islands.js', 'land.js', 'together.js', 'play.js', 'trip.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   '../fonts/cormorant-garamond-500-normal.woff2', '../fonts/cormorant-garamond-500-italic.woff2', '../fonts/libre-franklin-400-normal.woff2', '../fonts/libre-franklin-500-normal.woff2', '../fonts/gfs-didot-greek-400-normal.woff2'];
 const URLS = new Set(FILES.map((f) => new URL(f, self.location).href));
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
