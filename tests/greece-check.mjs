@@ -49,7 +49,7 @@ const sw = read('sw.js');
 const files = [...sw.match(/const FILES = \[([\s\S]*?)\];/)[1].matchAll(/'(.*?)'/g)].map((m) => m[1]);
 for (const f of files) need(existsSync(new URL(f === './' ? 'index.html' : f, dir)), `Offline list names a missing file: ${f}`);
 const css = read('guide.css'), html = read('index.html');
-for (const [, f] of css.matchAll(/url\((.*?)\)/g)) need(files.includes(f), `Not saved for offline: ${f}`);
+for (const [, f] of css.matchAll(/url\((?!"data:)(.*?)\)/g)) need(files.includes(f), `Not saved for offline: ${f}`);
 for (const [, f] of html.matchAll(/(?:src|href)="(?!https?:)([^"#]+)"/g)) need(files.includes(f), `Not saved for offline: ${f}`);
 for (const f of files.filter((x) => x.endsWith('.js'))) for (const [, x] of read(f).matchAll(/from '\.\/(.*?)'/g)) need(files.includes(x), `Not saved for offline: ${x}`);
 need(/name="robots" content="noindex/.test(html), 'The guide must stay out of search results.');
