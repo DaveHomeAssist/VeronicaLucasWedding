@@ -23,5 +23,8 @@ jobs:
       - name: Accessibility and privacy static checks
         run: node tests/audit-check.mjs
 
+      - name: Greece guide checks
+        run: node tests/greece-check.mjs
+
       - name: Worker unit tests
         run: node --test worker/test/index.test.js

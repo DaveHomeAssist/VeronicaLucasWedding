@@ -4,3 +4,5 @@ Pinyon Script — copyright 2011 The Pinyon Script Project Authors.
 
 These latin subsets are licensed under the SIL Open Font License 1.1.
 https://openfontlicense.org
+
+GFS Didot — copyright The Greek Font Society. Greek subset, SIL Open Font License 1.1.

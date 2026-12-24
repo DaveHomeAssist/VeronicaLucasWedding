@@ -9,6 +9,7 @@ Pages builds this repository with Jekyll. `_config.yml` lists what stays out of 
 - `index.html` — the site. Structure, copy, CSS, and JS are inline.
 - `rsvp.html`, `registry.html`, `travel.html`, `404.html` — redirects into the page.
 - `CNAME`, `images/`, and `fonts/` — domain, photos, and the self-hosted typefaces.
+- `greece/` — a guide for choosing Greek islands, at `/greece/`. It is not linked from the wedding page and asks search engines to skip it. Island facts and their sources are in `greece/islands.js`. Hearts, trip order and photos stay in the visitor's browser; a share link carries one person's picks. Raise `CACHE` in `greece/sw.js` when a file is added or removed. The page is public, so keep travel dates, hotels and bookings out of it.
 - `styles.css` — an earlier split stylesheet. `index.html` does not use it.
 
 These stay in the repository and are not part of the Pages build:
@@ -34,5 +35,8 @@ CI (`.github/workflows/ci.yml`) runs these on every push and pull request to `ma
 ```bash
 node tests/site-check.mjs
 node tests/audit-check.mjs
+node tests/greece-check.mjs
 node --test worker/test/index.test.js
 ```
+
+`tests/greece-browser.cjs` drives the Greece guide in a real browser. It needs Playwright and axe-core, so CI does not run it.
