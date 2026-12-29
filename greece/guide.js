@@ -1,6 +1,7 @@
 import { ISLANDS, PLACES, ATHENS, THEMES, SHOTS } from './islands.js';
 import { LAND } from './land.js';
 import { makeTogether, LINES, packFor, toSort, arrivals, cleanDay, day } from './together.js';
+import { undone } from './undo.js';
 
 const $ = (id) => document.getElementById(id);
 const byId = new Map(PLACES.map((i) => [i.id, i]));
@@ -76,9 +77,17 @@ function toast(kids, acts = []) {
 }
 for (const e of ['pointerenter', 'focusin']) $('say').addEventListener(e, () => clearTimeout(sayTimer));
 for (const e of ['pointerleave', 'focusout']) $('say').addEventListener(e, () => { if ($('say').classList.contains('on')) linger(); });
-/** Puts the list back the way it was before a change. */
-function undoable(message, before) {
-  toast(message, [['Undo', () => { state = clean(before); save(); hush(); show(current, false); }]]);
+/** Offers to take back the change just made. Anything changed after it stays. `also` runs first, and can return true if it put something back. */
+function undoable(message, before, also) {
+  const after = snapshot();
+  toast(message, [['Undo', async () => {
+    hush();
+    let more = false;
+    try { more = await also?.(); } catch { toast('The photos could not be put back, so nothing was undone.'); return; }
+    const now = snapshot();
+    state = clean(undone(before, after, now)); save(); draw(); show(current, false);
+    if (!more && JSON.stringify(state) === JSON.stringify(now)) toast('Nothing to undo. You have changed that since.');
+  }]]);
 }
 const snapshot = () => JSON.parse(JSON.stringify(state));
 function modal(label, ...kids) {
@@ -183,13 +192,15 @@ function draw() {
     el.classList.toggle('off', !matches(i));
     el.setAttribute('aria-current', selected === i.id);
     const by = pickedBy(i.id);
-    el.dataset.hearts = '\u2665\uFE0E'.repeat(by.length);
+    el.firstChild.dataset.hearts = '\u2665\uFE0E'.repeat(by.length);
     if (by.length) el.setAttribute('aria-label', `${i.name}, picked by ${by.join(' and ')}`); else el.removeAttribute('aria-label');
     place(el, i.lon, i.lat, i.side === 'l');
   }
   const n = ISLANDS.filter((i) => i.group && matches(i)).length;
   cluster.hidden = near; cluster.dataset.n = n; cluster.classList.toggle('off', !n);
-  cluster.setAttribute('aria-label', `Cyclades, ${n} matching islands. Zoom in.`);
+  const inside = ISLANDS.some((i) => i.group && pickedBy(i.id).length); // one heart says a pick is in there
+  cluster.firstChild.dataset.hearts = inside ? '\u2665\uFE0E' : '';
+  cluster.setAttribute('aria-label', `Cyclades, ${n} matching islands${inside ? ', some picked' : ''}. Zoom in.`);
   place(cluster, 25.0, 36.95);
   $('zoomout').hidden = !near;
   routeLine.setAttribute('d', state.route.length ? 'M' + trip().map((r) => project(byId.get(r.id).lon, byId.get(r.id).lat).join(' ')).join('L') : '');
@@ -446,7 +457,7 @@ function routeView() {
       state.route.length ? h('button', { type: 'button', class: 'solid', onclick: shareMenu }, 'Share') : h('button', { type: 'button', class: 'solid', onclick: () => show('map') }, 'See the islands'),
       state.route.length > 1 && h('button', { type: 'button', class: 'quiet', 'data-k': 'tidy', onclick: tidy }, 'Shortest order'),
       off && h('button', { type: 'button', class: 'quiet', 'data-k': 'addathens', onclick: () => athens('last', '[data-k="athensfirst"]') }, 'Add Athens'),
-      state.route.length > 0 && h('button', { type: 'button', class: 'quiet', onclick: () => window.print() }, 'Print')),
+      all.length > 0 && h('button', { type: 'button', class: 'quiet', onclick: () => window.print() }, 'Print')),
   ];
 }
 function shareMenu() {
@@ -487,10 +498,31 @@ async function addPhoto(id, file) {
     await putPhoto(id, blob); renderShots(`[data-k="${id}"]`); return true;
   } catch { toast('That photo could not be added. Try a JPEG or PNG, or free up some space.'); return false; }
 }
-async function putPhoto(id, blob) {
-  await store('readwrite', (o) => o.put(blob, id));
-  if (urls.has(id)) URL.revokeObjectURL(urls.get(id));
-  urls.set(id, URL.createObjectURL(blob));
+const getPhoto = (id) => store('readonly', (o) => o.get(id));
+/** Writes [id, photo] pairs all together or not at all. No photo empties the slot. */
+async function putPhotos(pairs) {
+  if (!pairs.length) return;
+  await store('readwrite', (o) => {
+    try { return pairs.map(([id, b]) => (b ? o.put(b, id) : o.delete(id))).at(-1); }
+    catch (e) { o.transaction.abort(); throw e; }
+  });
+  for (const [id, b] of pairs) {
+    if (urls.has(id)) URL.revokeObjectURL(urls.get(id));
+    if (b) urls.set(id, URL.createObjectURL(b)); else urls.delete(id);
+  }
+}
+const putPhoto = (id, blob) => putPhotos([[id, blob]]);
+async function samePhoto(a, b) {
+  if (!a || !b || a.size !== b.size) return !a && !b;
+  const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map((z) => new Uint8Array(z));
+  return x.every((v, i) => v === y[i]);
+}
+/** Takes back photo changes, given [id, was, became], except in slots that have changed again since. */
+async function undoPhotos(changes) {
+  const back = [];
+  for (const [id, was, became] of changes) if (await samePhoto(await getPhoto(id), became)) back.push([id, was]);
+  await putPhotos(back);
+  return back.length > 0;
 }
 /** Draws the photo in its white frame with the caption, ready to save or send. */
 async function framed(p) {
@@ -525,10 +557,10 @@ function viewPhoto(p) {
       h('span', { class: 'quiet file' }, 'Change', pick),
       h('button', { type: 'button', class: 'quiet', onclick: async () => {
         try {
-          const blob = await store('readonly', (o) => o.get(p.id));
-          await store('readwrite', (o) => o.delete(p.id)); URL.revokeObjectURL(urls.get(p.id)); urls.delete(p.id);
+          const blob = await getPhoto(p.id);
+          await putPhoto(p.id, null);
           d.close(); renderShots(`[data-k="${p.id}"]`);
-          toast('Photo removed.', [['Undo', async () => { try { await putPhoto(p.id, blob); hush(); if (current === 'shots') renderShots(`[data-k="${p.id}"]`); } catch { toast('That photo could not be put back.'); } }]]);
+          toast('Photo removed.', [['Undo', async () => { try { hush(); if (!(await undoPhotos([[p.id, blob, null]]))) { toast('A newer photo is there now, so it stays.'); return; } if (current === 'shots') renderShots(`[data-k="${p.id}"]`); } catch { toast('That photo could not be put back.'); } }]]);
         } catch { status.textContent = 'That photo could not be removed.'; }
       } }, 'Remove')), status);
   d.addEventListener('close', () => { if (current === 'shots') renderShots(`[data-k="${p.id}"]`); });
@@ -566,11 +598,11 @@ addEventListener('resize', () => { const l = layout().join(); if (current === 's
 addEventListener('beforeprint', () => {
   const all = trip(), ids = all.map((r) => r.id), nights = all.reduce((n, r) => n + r.nights, 0), count = state.route.length, dates = arrivals(all, state.start), left = toSort(state, all, km).filter((x) => !state.sorted.includes(x.id));
   $('sheet').replaceChildren(h('h1', {}, "Veronica and Lucas's Greek islands"),
-    ...(count ? [h('p', {}, `${nights} nights, ${state.athens.at === 'off' ? '' : 'Athens and '}${count} ${count === 1 ? 'island' : 'islands'}`),
+    ...(all.length ? [h('p', {}, `${nights} ${nights === 1 ? 'night' : 'nights'}, ${[state.athens.at !== 'off' && 'Athens', count && `${count} ${count === 1 ? 'island' : 'islands'}`].filter(Boolean).join(' and ')}`),
       h('ol', {}, all.map((r, n) => { const i = byId.get(r.id); return h('li', {}, h('h2', {}, `${i.name}, ${r.nights} ${r.nights === 1 ? 'night' : 'nights'}${dates ? ` from ${day(dates[n])}` : ''}`), state.notes[i.id] && h('p', { class: 'mynote' }, state.notes[i.id]),
         Object.keys(i.moments).filter((k) => k !== 'go').map((k) => h('p', {}, h('b', {}, i.moments[k].title), '. ', h('span', { lang: 'el' }, i.moments[k].line.gr), ` ${i.moments[k].line.say}. ${i.moments[k].line.en}`))); })),
       left.length > 0 && h('h2', {}, 'Still to sort'), left.length > 0 && h('ul', { class: 'packs' }, left.map((x) => h('li', {}, x.name))),
-      h('h2', {}, 'To pack'), h('ul', { class: 'packs' }, [...packFor(ids), ...state.mine].map((p) => h('li', {}, p.name)))] : [h('p', {}, 'No islands picked yet.')]).filter(Boolean));
+      h('h2', {}, 'To pack'), h('ul', { class: 'packs' }, [...packFor(ids), ...state.mine].map((p) => h('li', {}, p.name)))] : [h('p', {}, 'Nothing on the route yet.')]).filter(Boolean));
 });
 
 // ── More: backup, restore, offline ───────────────────────────────────
@@ -598,9 +630,9 @@ $('more').addEventListener('click', () => {
       if (data?.app !== KEY) throw new Error('not ours');
       const next = clean(data.state), photos = SHOTS.map((p) => [p.id, fromData(data.photos?.[p.id])]).filter(([, b]) => b);
       status.replaceChildren(`This backup has ${next.route.length} islands and ${photos.length} photos. It replaces the route, dates, notes and ticks on this device. `, h('button', { type: 'button', class: 'solid', onclick: async () => {
-        const before = snapshot();
-        try { for (const [id, b] of photos) await putPhoto(id, b); } catch { status.textContent = 'The photos did not fit on this device, so your list was left alone.'; return; }
-        state = next; save(); d.close(); show(current, false); undoable('Backup restored.', before);
+        const before = snapshot(), swaps = [];
+        try { for (const [id, b] of photos) swaps.push([id, (await getPhoto(id)) ?? null, b]); await putPhotos(photos); } catch { status.textContent = 'The photos did not fit on this device, so your list was left alone.'; return; }
+        state = next; save(); d.close(); show(current, false); undoable('Backup restored.', before, () => undoPhotos(swaps));
       } }, 'Replace'));
     } catch { status.textContent = 'That is not a backup from this guide.'; }
   } });
