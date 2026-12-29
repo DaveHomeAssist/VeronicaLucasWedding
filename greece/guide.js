@@ -1,6 +1,6 @@
 import { ISLANDS, PLACES, ATHENS, THEMES, SHOTS } from './islands.js';
 import { LAND } from './land.js';
-import { makeTogether, LINES, packFor } from './together.js';
+import { makeTogether, LINES, packFor, toSort, arrivals, cleanDay, day } from './together.js';
 
 const $ = (id) => document.getElementById(id);
 const byId = new Map(PLACES.map((i) => [i.id, i]));
@@ -31,7 +31,9 @@ function cleanRoute(r) {
   return (Array.isArray(r) ? r : []).filter((s) => s && isIsland(s.id) && !seen.has(s.id) && seen.add(s.id))
     .map((s) => ({ id: s.id, nights: clampNights(s.nights) }));
 }
-const cleanAthens = (a) => ({ at: a?.at === 'first' ? 'first' : 'last', nights: clampNights(a?.nights) });
+const cleanAthens = (a) => ({ at: ['first', 'off'].includes(a?.at) ? a.at : 'last', nights: clampNights(a?.nights) });
+const isMoment = (x) => { const [id, k] = x.split('/'); return k !== 'go' && Object.hasOwn(byId.get(id)?.moments ?? {}, k ?? ''); };
+const own = (a) => (Array.isArray(a) ? a : []).filter((m) => m && typeof m.id === 'string' && /^my\w+$/.test(m.id) && typeof m.name === 'string').slice(0, 100).map((m) => ({ id: m.id, name: m.name.slice(0, 60) }));
 const isShot = (x) => SHOTS.some((p) => p.id === x);
 const strings = (a) => [...new Set((Array.isArray(a) ? a : []).filter((x) => typeof x === 'string'))];
 const texts = (o, ok, max) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, t]) => ok(k) && typeof t === 'string' && t.trim()).map(([k, t]) => [k, t.slice(0, max)]));
@@ -42,7 +44,8 @@ function clean(s) {
     v: cleanIds(s.v), l: cleanIds(s.l), route: cleanRoute(s.route), film: strings(s.film).filter(isShot),
     notes: texts(s.notes, (k) => byId.has(k), 400), caps: texts(s.caps, isShot, 40),
     learnt: strings(s.learnt).filter((x) => LINES.some((l) => l.key === x)), packed: strings(s.packed).slice(0, 200),
-    mine: (Array.isArray(s.mine) ? s.mine : []).filter((m) => m && typeof m.id === 'string' && /^my\w+$/.test(m.id) && typeof m.name === 'string').slice(0, 100).map((m) => ({ id: m.id, name: m.name.slice(0, 60) })),
+    mine: own(s.mine), todo: own(s.todo), sorted: strings(s.sorted).slice(0, 300), want: strings(s.want).filter(isMoment), done: strings(s.done).filter(isMoment),
+    start: cleanDay(s.start), here: byId.has(s.here) ? s.here : '',
     slow: s.slow === true, athens: cleanAthens(s.athens),
   };
 }
@@ -148,8 +151,9 @@ for (const i of PLACES) {
   const b = h('button', { type: 'button', class: `pin ${i.side}${i === ATHENS ? ' city' : ''}`, onclick: () => open(i.id) }, h('span', {}, i.name));
   pinned.set(i.id, b); $('pins').append(b);
 }
-/** Every stop in order, with Athens at its end of the trip. */
+/** Every stop in order, with Athens at its end of the trip, unless they left it out. */
 function trip() {
+  if (state.athens.at === 'off') return state.route;
   const a = { id: 'athens', nights: state.athens.nights };
   return state.athens.at === 'first' ? [a, ...state.route] : [...state.route, a];
 }
@@ -274,9 +278,9 @@ function heart(i, who) {
   } }, icon, PEOPLE[who]);
 }
 function putAthens(at) { state.athens.at = at; save(); draw(); }
-/** Athens is on the trip either way, so it gets a place in the order instead of hearts. */
+/** Athens gets a place in the order instead of hearts, or no place at all. */
 function ends() {
-  const row = [['first', 'Start here'], ['last', 'End here']].map(([at, label]) => h('button', { type: 'button', class: 'heart', 'aria-pressed': state.athens.at === at, onclick: (e) => { putAthens(at); row.forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget)); } }, label));
+  const row = [['first', 'Start here'], ['last', 'End here'], ['off', 'Skip it']].map(([at, label]) => h('button', { type: 'button', class: 'heart', 'aria-pressed': state.athens.at === at, onclick: (e) => { putAthens(at); row.forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget)); } }, label));
   return row;
 }
 function islandPage(i) {
@@ -301,16 +305,26 @@ function islandPage(i) {
     h('div', { class: 'mwrap' }, keys.map((k) => {
       const m = i.moments[k], L = m.line;
       return h('section', { class: `moment c-${k}`, role: 'tabpanel', id: `p-${k}`, 'aria-labelledby': `m-${k}`, hidden: k !== moment },
-        h('h3', {}, m.title), h('p', {}, rich(m.text)),
+        h('div', { class: 'mh' }, h('h3', {}, m.title), k !== 'go' && want(i, k)), h('p', {}, rich(m.text)),
         h('button', { type: 'button', class: 'scene', onclick: (e) => speak(L.gr, L.say, L.en, e.currentTarget) },
           h('small', {}, h('span', {}, L.who), h('span', {}, 'Hear it')), h('b', { lang: 'el' }, L.gr), h('i', {}, L.say), h('em', {}, L.en)),
         h('p', { class: 'src' }, 'Source: ', link(m.src), m.src2 ? [', ', link(m.src2)] : null, k === 'go' ? ['. ', link(['Open in Google Maps', `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${i.name}, Greece`)}`])] : null));
     })));
 }
+/** Marks an idea to do. It then leads the list on the Today page. */
+function want(i, k) {
+  const key = `${i.id}/${k}`;
+  return h('button', { type: 'button', class: 'quiet want', 'aria-pressed': state.want.includes(key), 'aria-label': `Save idea: ${i.moments[k].title}`, onclick: (e) => {
+    const on = !state.want.includes(key);
+    state.want = on ? [...state.want, key] : state.want.filter((x) => x !== key); save();
+    e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.textContent = on ? 'Saved' : 'Save';
+    toast(on ? 'Saved. It will be first on the Today page when you get there.' : 'Not saved any more.');
+  } }, state.want.includes(key) ? 'Saved' : 'Save');
+}
 function editNote(i) {
   const before = snapshot();
-  const area = h('textarea', { id: 'note', rows: '5', maxlength: '400', placeholder: 'A taverna someone told you about, a beach to find…', oninput: () => { state.notes[i.id] = area.value; if (!area.value.trim()) delete state.notes[i.id]; save(); } }, state.notes[i.id] || '');
-  const d = modal(`Note on ${i.name}`, h('h2', {}, h('label', { for: 'note' }, `Your note on ${i.name}`)), area, h('p', { class: 'src' }, 'Saved as you type, on this device only.'));
+  const area = h('textarea', { id: 'note', rows: '5', maxlength: '400', placeholder: 'Where you are staying, the boat time, a taverna someone told you about…', oninput: () => { state.notes[i.id] = area.value; if (!area.value.trim()) delete state.notes[i.id]; save(); } }, state.notes[i.id] || '');
+  const d = modal(`Note on ${i.name}`, h('h2', {}, h('label', { for: 'note' }, `Your note on ${i.name}`)), area, h('p', { class: 'src' }, 'Saved as you type, on this device only. Share links leave it out.'));
   d.addEventListener('close', () => { $('side').querySelector('.note-btn')?.setAttribute('aria-pressed', !!state.notes[i.id]); if (before.notes[i.id] && !state.notes[i.id]) undoable('Note removed.', before); });
   area.focus();
 }
@@ -354,7 +368,7 @@ function km(a, b) {
 }
 let incoming = null; // a route that arrived by link and is waiting for a yes
 function shareUrl(who) {
-  const p = new URLSearchParams({ from: who, picks: state[who].join('.'), route: state.route.map((r) => `${r.id}-${r.nights}`).join('.'), athens: `${state.athens.at}-${state.athens.nights}` });
+  const p = new URLSearchParams({ from: who, picks: state[who].join('.'), route: state.route.map((r) => `${r.id}-${r.nights}`).join('.'), athens: `${state.athens.at}-${state.athens.nights}` }); // never dates or notes
   return `${location.origin}${location.pathname}#${p}`;
 }
 async function share(who) {
@@ -381,7 +395,7 @@ function readShare() {
   toast(`${PEOPLE[who]}'s picks are on your list.`);
   return true;
 }
-/** The shortest straight line order through every island, with Athens at its end, trying each last stop for each group of stops. */
+/** The shortest straight line order through every island, with Athens at its end if it is on, trying each last stop for each group of stops. */
 function shortest(ids) {
   const at = ids.map((x) => byId.get(x)), n = at.length, best = new Map();
   for (let i = 0; i < n; i++) best.set(`${1 << i},${i}`, [0, [i]]);
@@ -392,7 +406,7 @@ function shortest(ids) {
       if (!best.has(k) || d < best.get(k)[0]) best.set(k, [d, [...cur[1], j]]);
     }
   }
-  const [d, path] = at.map((x, i) => { const [len, p] = best.get(`${(1 << n) - 1},${i}`); return [len + km(x, ATHENS), [...p]]; }).sort((a, b) => a[0] - b[0])[0];
+  const [d, path] = at.map((x, i) => { const [len, p] = best.get(`${(1 << n) - 1},${i}`); return [len + (state.athens.at === 'off' ? 0 : km(x, ATHENS)), [...p]]; }).sort((a, b) => a[0] - b[0])[0];
   if (state.athens.at === 'first') path.reverse();
   return { d, ids: path.map((i) => ids[i]) };
 }
@@ -400,33 +414,48 @@ const total = (ids) => ids.slice(1).reduce((n, x, i) => n + km(byId.get(ids[i]),
 function tidy() {
   const ids = state.route.map((r) => r.id), was = total(trip().map((r) => r.id)), s = shortest(ids), before = snapshot();
   if (s.d >= was) { toast('This is already the shortest order.'); return; }
-  state.route = s.ids.map((id) => state.route.find((r) => r.id === id)); save(); renderList('[data-k="tidy"]');
+  state.route = s.ids.map((id) => state.route.find((r) => r.id === id)); save(); together.render('[data-k="tidy"]');
   undoable(`${was - s.d} km shorter in a straight line. Check that the ferries run that way.`, before);
 }
-function renderList(focus) {
+/** The route: every stop in order. Lucas and Veronica set all of it; nothing here is fixed. */
+function routeView() {
   const both = state.route.filter((r) => state.v.includes(r.id) && state.l.includes(r.id)).map((r) => byId.get(r.id).name);
-  const all = trip(), nights = all.reduce((n, r) => n + r.nights, 0);
-  const move = (n, d) => { const r = state.route; [r[n], r[n + d]] = [r[n + d], r[n]]; save(); renderList(`[data-k="${r[n + d].id}${d}"]`); };
-  const change = (r, d) => { const s = r.id === 'athens' ? state.athens : r; s.nights = clampNights(s.nights + d); save(); renderList(`[data-k="${r.id}n${d}"]`); };
+  const all = trip(), nights = all.reduce((n, r) => n + r.nights, 0), dates = arrivals(all, state.start), off = state.athens.at === 'off';
+  const move = (n, d) => { const r = state.route; [r[n], r[n + d]] = [r[n + d], r[n]]; save(); together.render(`[data-k="${r[n + d].id}${d}"]`); };
+  const change = (r, d) => { const s = r.id === 'athens' ? state.athens : r; s.nights = clampNights(s.nights + d); save(); together.render(`[data-k="${r.id}n${d}"]`); };
+  const athens = (at, focus) => { putAthens(at); together.render(focus); };
   const stops = all.map((r, pos) => {
     const i = byId.get(r.id), prev = pos && byId.get(all[pos - 1].id), city = i === ATHENS, n = state.route.indexOf(r);
-    const who = city ? 'On the trip either way' : ['v', 'l'].filter((w) => state[w].includes(r.id)).map((w) => PEOPLE[w]).join(' and ');
+    const who = city ? 'First, last or not at all' : ['v', 'l'].filter((w) => state[w].includes(r.id)).map((w) => PEOPLE[w]).join(' and ');
     return h('li', { class: 'stop' }, h('span', { class: 'n' }, pos + 1),
-      h('button', { type: 'button', class: 'nm', onclick: () => open(i.id) }, h('b', {}, i.name), h('small', {}, `${who}${prev ? `. ${km(prev, i)} km from ${prev.name}` : ''}`), state.notes[r.id] && h('small', { class: 'mynote' }, state.notes[r.id])),
-      h('div', { class: 'step nt' }, h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}n-1`, 'aria-label': `Fewer nights ${city ? 'in' : 'on'} ${i.name}`, disabled: r.nights <= 1, onclick: () => change(r, -1) }, '−'), h('span', {}, `${r.nights} ${r.nights === 1 ? 'night' : 'nights'}`), h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}n1`, 'aria-label': `More nights ${city ? 'in' : 'on'} ${i.name}`, disabled: r.nights >= 14, onclick: () => change(r, 1) }, '+')),
-      city ? h('div', { class: 'step mv' }, [['first', '↑'], ['last', '↓']].map(([at, arrow]) => h('button', { type: 'button', class: 'sq', 'data-k': `athens${at}`, 'aria-label': `Put Athens ${at}`, disabled: state.athens.at === at || !state.route.length, onclick: () => { putAthens(at); renderList(`[data-k="athens${at}"]`); } }, arrow)))
+      h('button', { type: 'button', class: 'nm', onclick: () => open(i.id) }, h('b', {}, i.name), h('small', {}, `${dates ? `From ${day(dates[pos])}. ` : ''}${who}${prev ? `. ${km(prev, i)} km from ${prev.name}` : ''}`), state.notes[r.id] && h('small', { class: 'mynote' }, state.notes[r.id])),
+      h('div', { class: 'step nt' }, h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}n-1`, 'aria-label': `Fewer nights ${city ? 'in' : 'on'} ${i.name}`, disabled: r.nights <= 1, onclick: () => change(r, -1) }, '−'), h('span', {}, `${r.nights} ${r.nights === 1 ? 'night' : 'nights'}`), h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}n1`, 'aria-label': `More nights ${city ? 'in' : 'on'} ${i.name}`, disabled: r.nights >= 14, onclick: () => change(r, 1) }, '+'),
+        city && h('button', { type: 'button', class: 'quiet', onclick: () => { const before = snapshot(); athens('off', '[data-k="addathens"]'); undoable('Athens is off the route.', before); } }, 'Leave out')),
+      city ? h('div', { class: 'step mv' }, [['first', '↑'], ['last', '↓']].map(([at, arrow]) => h('button', { type: 'button', class: 'sq', 'data-k': `athens${at}`, 'aria-label': `Put Athens ${at}`, disabled: state.athens.at === at || !state.route.length, onclick: () => athens(at, `[data-k="athens${at}"]`) }, arrow)))
       : h('div', { class: 'step mv' }, h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}-1`, 'aria-label': `Move ${i.name} earlier`, disabled: n === 0, onclick: () => move(n, -1) }, '↑'), h('button', { type: 'button', class: 'sq', 'data-k': `${r.id}1`, 'aria-label': `Move ${i.name} later`, disabled: n === state.route.length - 1, onclick: () => move(n, 1) }, '↓')));
   });
-  $('list').replaceChildren(...[
-    h('h2', {}, both.length ? `You both picked ${new Intl.ListFormat('en').format(both)}` : 'Our list'),
-    h('p', { class: 'lede' }, state.route.length ? `${nights} ${nights === 1 ? 'night' : 'nights'} so far. Distances are straight lines, so check the ferries before you fix an order.` : 'Athens is on already. Every island either of you hearts joins it, ready to put in order.'),
+  return [
+    h('h2', { class: 'tight' }, both.length ? `You both picked ${new Intl.ListFormat('en').format(both)}` : 'Your route'),
+    h('p', { class: 'lede' }, state.route.length ? `${nights} ${nights === 1 ? 'night' : 'nights'} so far. Every stop starts at 3, so change what you like. Distances are straight lines, not ferry routes.` : 'Heart an island and it joins the route, ready for you to put in order.'),
     incoming && h('div', { class: 'note' }, `${PEOPLE[incoming.who]} has a different order or number of nights.`, h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'solid', onclick: () => { const rest = state.route.filter((r) => !incoming.route.some((x) => x.id === r.id)); state.route = [...incoming.route, ...rest]; state.athens = incoming.athens; incoming = null; save(); renderList(); } }, 'Use it'),
-      h('button', { type: 'button', class: 'quiet', onclick: () => { incoming = null; renderList(); } }, 'Keep ours'))),
-    h('ol', { class: 'scroll stops', tabindex: '0', 'aria-label': 'Stops in order' }, stops),
-    h('div', { class: 'row' }, state.route.length ? ['v', 'l'].filter((w) => state[w].length).map((w) => h('button', { type: 'button', class: 'solid', onclick: () => share(w) }, `Share ${PEOPLE[w]}'s picks`)).concat(state.route.length > 1 ? h('button', { type: 'button', class: 'quiet', 'data-k': 'tidy', onclick: tidy }, 'Shortest order') : [], h('button', { type: 'button', class: 'quiet', onclick: () => window.print() }, 'Print')) : h('button', { type: 'button', class: 'solid', onclick: () => show('map') }, 'See the islands')),
-  ].filter(Boolean));
-  if (focus) { const f = $('list').querySelector(focus); (f?.disabled ? f.parentElement.querySelector('button:not(:disabled)') : f)?.focus(); }
+      h('button', { type: 'button', class: 'solid', onclick: () => { const rest = state.route.filter((r) => !incoming.route.some((x) => x.id === r.id)); state.route = [...incoming.route, ...rest]; state.athens = incoming.athens; incoming = null; save(); together.render(); } }, 'Use it'),
+      h('button', { type: 'button', class: 'quiet', onclick: () => { incoming = null; together.render(); } }, 'Keep ours'))),
+    h('label', { class: 'row start' }, h('span', {}, 'First night in Greece'), h('input', { type: 'date', id: 'start', value: state.start, min: '2020-01-01', max: '2099-12-31', onchange: (e) => { state.start = cleanDay(e.target.value); save(); together.render('#start'); } })),
+    h('ol', { class: 'scroll stops', tabindex: '0', 'aria-label': 'Stops in order' }, stops.length ? stops : h('li', { class: 'empty' }, 'Nothing on the route yet.')),
+    h('div', { class: 'row' },
+      state.route.length ? h('button', { type: 'button', class: 'solid', onclick: shareMenu }, 'Share') : h('button', { type: 'button', class: 'solid', onclick: () => show('map') }, 'See the islands'),
+      state.route.length > 1 && h('button', { type: 'button', class: 'quiet', 'data-k': 'tidy', onclick: tidy }, 'Shortest order'),
+      off && h('button', { type: 'button', class: 'quiet', 'data-k': 'addathens', onclick: () => athens('last', '[data-k="athensfirst"]') }, 'Add Athens'),
+      state.route.length > 0 && h('button', { type: 'button', class: 'quiet', onclick: () => window.print() }, 'Print')),
+  ];
+}
+function shareMenu() {
+  const status = h('p', { role: 'status', class: 'src' });
+  const d = modal('Share', h('h2', {}, 'Share'),
+    h('p', {}, 'A link carries one person\'s hearts, the order and the nights. Dates and notes stay out of it.'),
+    h('div', { class: 'row' }, ['v', 'l'].filter((w) => state[w].length).map((w) => h('button', { type: 'button', class: 'solid', onclick: () => { d.close(); share(w); } }, `Share ${PEOPLE[w]}'s picks`))),
+    h('p', {}, 'To move the whole plan to the other phone, dates and notes included, save it as a file and open that there under More, Restore. It replaces the plan on that phone.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'quiet', onclick: async () => { try { await backup(); status.textContent = 'Saved to your downloads.'; } catch { status.textContent = 'The file could not be made.'; } } }, 'Save the whole plan')), status);
 }
 
 // ── Polaroids: photos stay in this browser (IndexedDB) ───────────────
@@ -535,12 +564,13 @@ addEventListener('resize', () => { const l = layout().join(); if (current === 's
 
 // ── Printed plan ─────────────────────────────────────────────────────
 addEventListener('beforeprint', () => {
-  const all = trip(), ids = all.map((r) => r.id), nights = all.reduce((n, r) => n + r.nights, 0), count = state.route.length;
+  const all = trip(), ids = all.map((r) => r.id), nights = all.reduce((n, r) => n + r.nights, 0), count = state.route.length, dates = arrivals(all, state.start), left = toSort(state, all, km).filter((x) => !state.sorted.includes(x.id));
   $('sheet').replaceChildren(h('h1', {}, "Veronica and Lucas's Greek islands"),
-    ...(count ? [h('p', {}, `${nights} nights, Athens and ${count} ${count === 1 ? 'island' : 'islands'}`),
-      h('ol', {}, all.map((r) => { const i = byId.get(r.id); return h('li', {}, h('h2', {}, `${i.name}, ${r.nights} ${r.nights === 1 ? 'night' : 'nights'}`), state.notes[i.id] && h('p', { class: 'mynote' }, state.notes[i.id]),
+    ...(count ? [h('p', {}, `${nights} nights, ${state.athens.at === 'off' ? '' : 'Athens and '}${count} ${count === 1 ? 'island' : 'islands'}`),
+      h('ol', {}, all.map((r, n) => { const i = byId.get(r.id); return h('li', {}, h('h2', {}, `${i.name}, ${r.nights} ${r.nights === 1 ? 'night' : 'nights'}${dates ? ` from ${day(dates[n])}` : ''}`), state.notes[i.id] && h('p', { class: 'mynote' }, state.notes[i.id]),
         Object.keys(i.moments).filter((k) => k !== 'go').map((k) => h('p', {}, h('b', {}, i.moments[k].title), '. ', h('span', { lang: 'el' }, i.moments[k].line.gr), ` ${i.moments[k].line.say}. ${i.moments[k].line.en}`))); })),
-      h('h2', {}, 'To pack'), h('ul', { class: 'packs' }, [...packFor(ids), ...state.mine].map((p) => h('li', {}, p.name)))] : [h('p', {}, 'No islands picked yet.')]));
+      left.length > 0 && h('h2', {}, 'Still to sort'), left.length > 0 && h('ul', { class: 'packs' }, left.map((x) => h('li', {}, x.name))),
+      h('h2', {}, 'To pack'), h('ul', { class: 'packs' }, [...packFor(ids), ...state.mine].map((p) => h('li', {}, p.name)))] : [h('p', {}, 'No islands picked yet.')]).filter(Boolean));
 });
 
 // ── More: backup, restore, offline ───────────────────────────────────
@@ -567,7 +597,7 @@ $('more').addEventListener('click', () => {
       const data = JSON.parse(await picked.text());
       if (data?.app !== KEY) throw new Error('not ours');
       const next = clean(data.state), photos = SHOTS.map((p) => [p.id, fromData(data.photos?.[p.id])]).filter(([, b]) => b);
-      status.replaceChildren(`This backup has ${next.route.length} islands and ${photos.length} photos. It replaces the list, notes and ticks on this device. `, h('button', { type: 'button', class: 'solid', onclick: async () => {
+      status.replaceChildren(`This backup has ${next.route.length} islands and ${photos.length} photos. It replaces the route, dates, notes and ticks on this device. `, h('button', { type: 'button', class: 'solid', onclick: async () => {
         const before = snapshot();
         try { for (const [id, b] of photos) await putPhoto(id, b); } catch { status.textContent = 'The photos did not fit on this device, so your list was left alone.'; return; }
         state = next; save(); d.close(); show(current, false); undoable('Backup restored.', before);
@@ -575,7 +605,7 @@ $('more').addEventListener('click', () => {
     } catch { status.textContent = 'That is not a backup from this guide.'; }
   } });
   const d = modal('More', h('h2', {}, 'More'), off,
-    h('p', {}, 'Your list, notes and photos live only in this browser. A backup file moves them to another device.'),
+    h('p', {}, 'Your route, dates, notes and photos live only in this browser. A backup file moves them to another device.'),
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'solid', onclick: async () => { try { await backup(); status.textContent = 'Backup saved to your downloads.'; } catch { status.textContent = 'The backup could not be made.'; } } }, 'Save a backup'),
       h('span', { class: 'quiet file' }, 'Restore', file)), status);
   offlineReady().then((yes) => { off.textContent = yes ? 'Saved on this device. It opens with no signal.' : 'Not saved for offline use yet. Open it once with a good signal.'; });
@@ -583,14 +613,13 @@ $('more').addEventListener('click', () => {
 
 // ── Sections, address bar and theme ──────────────────────────────────
 let current = 'map';
-const together = makeTogether({ h, box: $('together'), word, voice, open: (id, theme) => open(id, undefined, theme), get: () => state, save, km, people: PEOPLE });
+const together = makeTogether({ h, link, boxes: { plan: $('plan'), there: $('there') }, speak, voice, open: (id, theme) => open(id, undefined, theme), get: () => state, save, km, trip, routeView, people: PEOPLE });
 const tabs = [...document.querySelectorAll('.tabs [role=tab]')];
 function setHash(x) { if (location.hash !== `#${x}`) history.pushState(null, '', `#${x}`); }
 function show(id, push = true) {
   current = id;
   for (const t of tabs) { const on = t.getAttribute('aria-controls') === id; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; $(t.getAttribute('aria-controls')).hidden = !on; }
-  if (id === 'list') renderList();
-  if (id === 'together') together.render();
+  if (id === 'plan' || id === 'there') together.show(id);
   if (id === 'shots') { renderShots(); loadPhotos().then(() => { if (current === 'shots' && urls.size) renderShots(); }); }
   if (id === 'map') { renderSide(); draw(); }
   if (push) setHash(id === 'map' && selected ? selected : id);
@@ -600,11 +629,12 @@ tabs.forEach((t, n) => {
   t.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; const x = tabs[(n + d + tabs.length) % tabs.length]; x.focus(); show(x.getAttribute('aria-controls')); });
 });
 function route() {
-  if (location.hash.includes('from=') && readShare()) { history.replaceState(null, '', '#list'); show('list', false); return; }
-  const x = location.hash.slice(1);
+  if (location.hash.includes('from=') && readShare()) { history.replaceState(null, '', '#plan'); together.pick('route'); show('plan', false); return; }
+  const x = { list: 'plan', together: 'plan' }[location.hash.slice(1)] ?? location.hash.slice(1); // older addresses
+  if (!x && together.away()) { show('there', false); return; } // on the trip, open on today
   if (byId.has(x)) { selected = x; target = byId.get(x).group || x; view = [...boxFor(target)]; show('map', false); return; }
   selected = null; if (target !== 'all') { target = 'all'; view = [...FULL]; }
-  show(['list', 'together', 'shots'].includes(x) ? x : 'map', false);
+  show(['plan', 'there', 'shots'].includes(x) ? x : 'map', false);
 }
 addEventListener('popstate', route);
 addEventListener('hashchange', () => { if (location.hash.includes('from=')) route(); });

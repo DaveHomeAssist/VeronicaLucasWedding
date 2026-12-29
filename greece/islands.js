@@ -167,7 +167,7 @@ export const ISLANDS = [
     },
   },
 ];
-/** The one stop that is not an island. It is always on the list, first or last. */
+/** The one stop that is not an island. It starts at the end of the route; it can go first, or be left out. */
 export const ATHENS = {
   id: 'athens', name: 'Athens', gr: 'Αθήνα', say: 'a-THEE-na', lon: 23.73, lat: 37.98, side: 'r',
   tag: 'The Acropolis, its museum and the streets Socrates walked.',
